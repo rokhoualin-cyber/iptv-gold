@@ -22,15 +22,24 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Create Flutter Project & Install Packages
+      - name: Create Clean Flutter Project
         run: |
-          rm -rf build android ios lib test pubspec.yaml pubspec.lock
-          flutter create --org com.haydi3d --project-name iptv_gold_haydi3d .
-          flutter pub add http video_player chewie qr_flutter shared_preferences
+          rm -rf android build ios lib pubspec.yaml pubspec.lock test
+          flutter create --org com.haydi3d --project-name iptv_gold .
+          flutter pub add http video_player shared_preferences
 
-      - name: Inject IPTV GOLD (Haydi 3D) Full Source Code
+      - name: Inject IPTV GOLD Code and Android TV Manifest
+        shell: python
         run: |
-          cat << 'EOF' > lib/main.dart
+          p = "android/app/src/main/AndroidManifest.xml"
+          s = open(p, "r", encoding="utf-8").read()
+          perms = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>\n    <uses-feature android:name="android.software.leanback" android:required="false"/>'
+          s = s.replace('<manifest xmlns:android="http://schemas.android.com/apk/res/android">', perms)
+          s = s.replace('<application', '<application android:usesCleartextTraffic="true"')
+          s = s.replace('android:label="iptv_gold"', 'android:label="IPTV GOLD"')
+          open(p, "w", encoding="utf-8").write(s)
+
+          dart_code = r'''
           import 'dart:async';
           import 'dart:convert';
           import 'dart:io';
@@ -39,8 +48,6 @@ jobs:
           import 'package:http/http.dart' as http;
           import 'package:shared_preferences/shared_preferences.dart';
           import 'package:video_player/video_player.dart';
-          import 'package:chewie/chewie.dart';
-          import 'package:qr_flutter/qr_flutter.dart';
 
           void main() async {
             WidgetsFlutterBinding.ensureInitialized();
@@ -284,6 +291,7 @@ jobs:
 
             @override
             Widget build(BuildContext context) {
+              final qrImageUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${Uri.encodeComponent(_qrUrl)}';
               return Scaffold(
                 body: Container(
                   decoration: const BoxDecoration(
@@ -296,15 +304,14 @@ jobs:
                         width: 680,
                         padding: const EdgeInsets.all(30),
                         decoration: BoxDecoration(
-                          color: LuxuryTheme.cardDark.withOpacity(0.95),
+                          color: LuxuryTheme.cardDark,
                           borderRadius: BorderRadius.circular(24),
                           border: Border.all(color: LuxuryTheme.goldPrimary, width: 1.5),
-                          boxShadow: [BoxShadow(color: LuxuryTheme.goldPrimary.withOpacity(0.2), blurRadius: 40)],
                         ),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.threed_rotation, size: 54, color: LuxuryTheme.goldPrimary),
+                            const Icon(Icons.live_tv_rounded, size: 54, color: LuxuryTheme.goldPrimary),
                             const SizedBox(height: 8),
                             const Text('IPTV GOLD', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: LuxuryTheme.goldPrimary, letterSpacing: 3)),
                             const Text('HAYDI 3D LUXURY EDITION', style: TextStyle(fontSize: 11, color: Colors.white54, letterSpacing: 4)),
@@ -317,8 +324,8 @@ jobs:
                               tabs: const [
                                 Tab(icon: Icon(Icons.playlist_play), text: 'M3U'),
                                 Tab(icon: Icon(Icons.cloud_sync), text: 'Xtream'),
-                                Tab(icon: Icon(Icons.settings_input_hdmi), text: 'Stalker'),
-                                Tab(icon: Icon(Icons.qr_code), text: 'QR Code'),
+                                Tab(icon: Icon(Icons.router), text: 'Stalker'),
+                                Tab(icon: Icon(Icons.qr_code_2), text: 'QR Code'),
                               ],
                             ),
                             const SizedBox(height: 20),
@@ -363,7 +370,12 @@ jobs:
                                       Container(
                                         padding: const EdgeInsets.all(8),
                                         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
-                                        child: QrImageView(data: _qrUrl, size: 150),
+                                        child: Image.network(
+                                          qrImageUrl,
+                                          width: 140,
+                                          height: 140,
+                                          errorBuilder: (_, __, ___) => const Icon(Icons.qr_code_2, size: 120, color: Colors.black),
+                                        ),
                                       ),
                                       const SizedBox(width: 20),
                                       Expanded(child: Text('امسح الرمز بهاتفك لإرسال قائمة القنوات فوراً للتلفزيون:\n$_qrUrl', style: const TextStyle(color: Colors.white70))),
@@ -443,9 +455,10 @@ jobs:
                         child: Column(
                           children: [
                             const SizedBox(height: 28),
-                            const Icon(Icons.threed_rotation, color: LuxuryTheme.goldPrimary, size: 42),
+                            const Icon(Icons.live_tv_rounded, color: LuxuryTheme.goldPrimary, size: 42),
                             const SizedBox(height: 6),
                             const Text('IPTV GOLD', style: TextStyle(color: LuxuryTheme.goldPrimary, fontSize: 20, fontWeight: FontWeight.bold)),
+                            const Text('Haydi 3D', style: TextStyle(color: Colors.white38, fontSize: 11)),
                             const SizedBox(height: 24),
                             _sideTile(0, Icons.live_tv, 'البث المباشر'),
                             _sideTile(1, Icons.movie, 'الأفلام'),
@@ -642,8 +655,8 @@ jobs:
           class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
             late int _currentIndex;
             VideoPlayerController? _vController;
-            ChewieController? _cController;
             bool _hasError = false;
+            bool _isReady = false;
 
             @override
             void initState() {
@@ -653,70 +666,81 @@ jobs:
             }
 
             Future<void> _loadChannel(int index) async {
-              setState(() => _hasError = false);
+              setState(() {
+                _hasError = false;
+                _isReady = false;
+              });
               final oldV = _vController;
-              final oldC = _cController;
               _vController = null;
-              _cController = null;
               await oldV?.dispose();
-              oldC?.dispose();
 
               try {
                 final ctrl = VideoPlayerController.networkUrl(Uri.parse(widget.playlist[index].streamUrl));
                 _vController = ctrl;
                 await ctrl.initialize();
-                _cController = ChewieController(
-                  videoPlayerController: ctrl,
-                  autoPlay: true,
-                  isLive: true,
-                  allowFullScreen: true,
-                );
-                if (mounted) setState(() {});
+                await ctrl.play();
+                if (mounted) setState(() => _isReady = true);
               } catch (e) {
                 if (mounted) setState(() => _hasError = true);
               }
             }
 
+            void _zap(int delta) {
+              int next = (_currentIndex + delta) % widget.playlist.length;
+              if (next < 0) next = widget.playlist.length - 1;
+              _currentIndex = next;
+              _loadChannel(_currentIndex);
+            }
+
             @override
             void dispose() {
               _vController?.dispose();
-              _cController?.dispose();
               super.dispose();
             }
 
             @override
             Widget build(BuildContext context) {
+              final item = widget.playlist[_currentIndex];
               return Scaffold(
                 backgroundColor: Colors.black,
                 appBar: AppBar(
                   backgroundColor: Colors.black87,
-                  title: Text(widget.playlist[_currentIndex].name, style: const TextStyle(color: LuxuryTheme.goldPrimary)),
+                  title: Text(item.name, style: const TextStyle(color: LuxuryTheme.goldPrimary)),
+                  actions: [
+                    IconButton(icon: const Icon(Icons.skip_previous, color: LuxuryTheme.goldPrimary), onPressed: () => _zap(-1)),
+                    IconButton(icon: const Icon(Icons.skip_next, color: LuxuryTheme.goldPrimary), onPressed: () => _zap(1)),
+                  ],
                 ),
                 body: Center(
                   child: _hasError
-                      ? const Text('البث غير متاح حالياً لهذه القناة', style: TextStyle(color: Colors.white))
-                      : (_cController != null && _cController!.videoPlayerController.value.isInitialized)
-                          ? Chewie(controller: _cController!)
+                      ? Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.error_outline, color: LuxuryTheme.goldPrimary, size: 60),
+                            const SizedBox(height: 12),
+                            const Text('البث غير متاح حالياً لهذه القناة', style: TextStyle(color: Colors.white)),
+                            const SizedBox(height: 12),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(backgroundColor: LuxuryTheme.goldPrimary, foregroundColor: Colors.black),
+                              onPressed: () => _zap(1),
+                              child: const Text('القناة التالية'),
+                            ),
+                          ],
+                        )
+                      : (_isReady && _vController != null)
+                          ? AspectRatio(
+                              aspectRatio: _vController!.value.aspectRatio,
+                              child: VideoPlayer(_vController!),
+                            )
                           : const CircularProgressIndicator(color: LuxuryTheme.goldPrimary),
                 ),
               );
             }
           }
-          EOF
+          '''
+          open("lib/main.dart", "w", encoding="utf-8").write(dart_code.strip())
 
-      - name: Configure Android Manifest for IPTV & Android TV
-        run: |
-          python3 -c '
-          p = "android/app/src/main/AndroidManifest.xml"
-          s = open(p).read()
-          perms = "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    <uses-permission android:name=\"android.permission.INTERNET\"/>\n    <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>\n    <uses-feature android:name=\"android.hardware.touchscreen\" android:required=\"false\"/>\n    <uses-feature android:name=\"android.software.leanback\" android:required=\"false\"/>"
-          s = s.replace("<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">", perms)
-          s = s.replace("<application", "<application android:usesCleartextTraffic=\"true\"")
-          s = s.replace("android:label=\"iptv_gold_haydi3d\"", "android:label=\"IPTV GOLD\"")
-          open(p, "w").write(s)
-          '
-
-      - name: Build APK
+      - name: Build Release APK
         run: flutter build apk --release --no-tree-shake-icons
 
       - name: Upload APK
@@ -724,4 +748,3 @@ jobs:
         with:
           name: IPTV-GOLD-Haydi3D-APK
           path: build/app/outputs/flutter-apk/app-release.apk
-          
