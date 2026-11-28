@@ -4,747 +4,237 @@ on:
   push:
   workflow_dispatch:
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: '17'
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: 'stable'
-
-      - name: Create Clean Flutter Project
+      - name: Build Native Android APK (Haydi 3D)
         run: |
-          rm -rf android build ios lib pubspec.yaml pubspec.lock test
-          flutter create --org com.haydi3d --project-name iptv_gold .
-          flutter pub add http video_player shared_preferences
+          python3 - << 'PYEOF'
+          import os, subprocess, glob, zipfile, zlib, struct
 
-      - name: Inject IPTV GOLD Code and Android TV Manifest
-        shell: python
-        run: |
-          p = "android/app/src/main/AndroidManifest.xml"
-          s = open(p, "r", encoding="utf-8").read()
-          perms = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>\n    <uses-feature android:name="android.software.leanback" android:required="false"/>'
-          s = s.replace('<manifest xmlns:android="http://schemas.android.com/apk/res/android">', perms)
-          s = s.replace('<application', '<application android:usesCleartextTraffic="true"')
-          s = s.replace('android:label="iptv_gold"', 'android:label="IPTV GOLD"')
-          open(p, "w", encoding="utf-8").write(s)
+          work = "/tmp/iptv_build"
+          os.makedirs(f"{work}/src/com/haydi3d/iptvgold", exist_ok=True)
+          os.makedirs(f"{work}/res/drawable", exist_ok=True)
+          os.makedirs(f"{work}/assets", exist_ok=True)
+          os.makedirs(f"{work}/gen", exist_ok=True)
+          os.makedirs(f"{work}/obj", exist_ok=True)
+          os.chdir(work)
 
-          dart_code = r'''
-          import 'dart:async';
-          import 'dart:convert';
-          import 'dart:io';
-          import 'package:flutter/material.dart';
-          import 'package:flutter/services.dart';
-          import 'package:http/http.dart' as http;
-          import 'package:shared_preferences/shared_preferences.dart';
-          import 'package:video_player/video_player.dart';
+          sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or "/usr/local/lib/android/sdk"
+          bt_list = sorted(os.listdir(f"{sdk}/build-tools"))
+          bt = f"{sdk}/build-tools/{bt_list[-1]}"
+          plat_list = sorted(os.listdir(f"{sdk}/platforms"))
+          android_jar = f"{sdk}/platforms/{plat_list[-1]}/android.jar"
 
-          void main() async {
-            WidgetsFlutterBinding.ensureInitialized();
-            SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-            runApp(const IptvGoldApp());
-          }
+          # 1. Generate Luxury Gold & Black App Icon (PNG)
+          def make_icon(filename, w=192, h=192):
+              raw = bytearray()
+              for y in range(h):
+                  raw.append(0)
+                  for x in range(w):
+                      dx, dy = x - w/2, y - h/2
+                      dist = (dx*dx + dy*dy) ** 0.5
+                      if 70 < dist < 82 or (abs(dx) < 35 and abs(dy) < 25 and (abs(dx) > 28 or abs(dy) > 18)):
+                          raw.extend((212, 175, 55, 255)) # Gold
+                      elif dist <= 70:
+                          raw.extend((18, 15, 5, 255))    # Dark Gold-Black
+                      else:
+                          raw.extend((8, 8, 8, 255))      # Luxury Black
+              def chunk(tag, data):
+                  return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data) & 0xffffffff)
+              png = b"\x89PNG\r\n\x1a\n"
+              png += chunk(b"IHDR", struct.pack("!IIBBBBB", w, h, 8, 6, 0, 0, 0))
+              png += chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+              png += chunk(b"IEND", b"")
+              open(filename, "wb").write(png)
 
-          class LuxuryTheme {
-            static const Color goldPrimary = Color(0xFFD4AF37);
-            static const Color goldLight = Color(0xFFFFE57F);
-            static const Color goldDark = Color(0xFF997A15);
-            static const Color bgDark = Color(0xFF050505);
-            static const Color cardDark = Color(0xFF121212);
+          make_icon("res/drawable/ic_launcher.png")
 
-            static ThemeData get theme => ThemeData(
-                  brightness: Brightness.dark,
-                  scaffoldBackgroundColor: bgDark,
-                  primaryColor: goldPrimary,
-                  colorScheme: const ColorScheme.dark(
-                    primary: goldPrimary,
-                    secondary: goldLight,
-                    surface: cardDark,
-                  ),
-                  inputDecorationTheme: InputDecorationTheme(
-                    filled: true,
-                    fillColor: const Color(0xFF1A1A1A),
-                    labelStyle: const TextStyle(color: Colors.white70),
-                    focusedBorder: OutlineInputBorder(
-                      borderSide: const BorderSide(color: goldPrimary, width: 2),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderSide: const BorderSide(color: Colors.white12, width: 1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                );
-          }
+          # 2. AndroidManifest.xml (Phone + Android TV + HTTP Cleartext)
+          manifest = '''<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.haydi3d.iptvgold"
+              android:versionCode="1"
+              android:versionName="1.0.0">
+              <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="33" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+              <uses-feature android:name="android.software.leanback" android:required="false" />
+              <application
+                  android:label="IPTV GOLD"
+                  android:icon="@drawable/ic_launcher"
+                  android:banner="@drawable/ic_launcher"
+                  android:usesCleartextTraffic="true"
+                  android:hardwareAccelerated="true"
+                  android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                          <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>'''
+          open("AndroidManifest.xml", "w", encoding="utf-8").write(manifest.strip())
 
-          class IptvGoldApp extends StatelessWidget {
-            const IptvGoldApp({super.key});
+          # 3. MainActivity.java (Native Bridge + Native Video Player + WebView 3D Engine)
+          java_code = '''package com.haydi3d.iptvgold;
 
-            @override
-            Widget build(BuildContext context) {
-              return Shortcuts(
-                shortcuts: <LogicalKeySet, Intent>{
-                  LogicalKeySet(LogicalKeyboardKey.select): const ActivateIntent(),
-                  LogicalKeySet(LogicalKeyboardKey.enter): const ActivateIntent(),
-                  LogicalKeySet(LogicalKeyboardKey.gameButtonA): const ActivateIntent(),
-                },
-                child: MaterialApp(
-                  title: 'IPTV GOLD',
-                  debugShowCheckedModeBanner: false,
-                  theme: LuxuryTheme.theme,
-                  home: const LoginScreen(),
-                ),
-              );
-            }
-          }
+          import android.app.Activity;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.view.Gravity;
+          import android.view.KeyEvent;
+          import android.view.View;
+          import android.view.Window;
+          import android.view.WindowManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.Button;
+          import android.widget.FrameLayout;
+          import android.widget.MediaController;
+          import android.widget.Toast;
+          import android.widget.VideoView;
+          import java.io.BufferedReader;
+          import java.io.InputStreamReader;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
 
-          enum ContentType { live, movie, series }
+          public class MainActivity extends Activity {
+              private WebView webView;
+              private FrameLayout videoOverlay;
+              private VideoView nativePlayer;
 
-          class IptvItem {
-            final String id;
-            final String name;
-            final String logo;
-            final String group;
-            final String streamUrl;
-            final ContentType type;
-            bool isFavorite;
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  requestWindowFeature(Window.FEATURE_NO_TITLE);
+                  getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-            IptvItem({
-              required this.id,
-              required this.name,
-              required this.logo,
-              required this.group,
-              required this.streamUrl,
-              required this.type,
-              this.isFavorite = false,
-            });
-          }
+                  FrameLayout root = new FrameLayout(this);
+                  root.setBackgroundColor(0xFF050505);
 
-          class StorageManager {
-            static const String _favKey = 'iptv_gold_favorites';
+                  webView = new WebView(this);
+                  WebSettings ws = webView.getSettings();
+                  ws.setJavaScriptEnabled(true);
+                  ws.setDomStorageEnabled(true);
+                  ws.setMediaPlaybackRequiresUserGesture(false);
+                  ws.setAllowFileAccess(true);
+                  ws.setAllowContentAccess(true);
+                  ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
 
-            static Future<Set<String>> getFavorites() async {
-              final prefs = await SharedPreferences.getInstance();
-              return (prefs.getStringList(_favKey) ?? []).toSet();
-            }
+                  webView.setBackgroundColor(0xFF050505);
+                  webView.setWebViewClient(new WebViewClient());
+                  webView.setWebChromeClient(new WebChromeClient());
+                  webView.addJavascriptInterface(new NativeBridge(), "AndroidBridge");
+                  webView.loadUrl("file:///android_asset/index.html");
 
-            static Future<void> toggleFavorite(String streamUrl) async {
-              final prefs = await SharedPreferences.getInstance();
-              final favs = (prefs.getStringList(_favKey) ?? []).toSet();
-              if (favs.contains(streamUrl)) {
-                favs.remove(streamUrl);
-              } else {
-                favs.add(streamUrl);
+                  videoOverlay = new FrameLayout(this);
+                  videoOverlay.setBackgroundColor(0xFF000000);
+                  videoOverlay.setVisibility(View.GONE);
+
+                  nativePlayer = new VideoView(this);
+                  FrameLayout.LayoutParams vlp = new FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.MATCH_PARENT,
+                      FrameLayout.LayoutParams.MATCH_PARENT,
+                      Gravity.CENTER
+                  );
+                  videoOverlay.addView(nativePlayer, vlp);
+
+                  Button closeBtn = new Button(this);
+                  closeBtn.setText("إغلاق المشغل ✕");
+                  closeBtn.setBackgroundColor(0xFFD4AF37);
+                  closeBtn.setTextColor(0xFF000000);
+                  FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.WRAP_CONTENT,
+                      FrameLayout.LayoutParams.WRAP_CONTENT,
+                      Gravity.TOP | Gravity.END
+                  );
+                  blp.setMargins(24, 24, 24, 24);
+                  closeBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          stopNativeVideo();
+                      }
+                  });
+                  videoOverlay.addView(closeBtn, blp);
+
+                  root.addView(webView);
+                  root.addView(videoOverlay);
+                  setContentView(root);
               }
-              await prefs.setStringList(_favKey, favs.toList());
-            }
-          }
 
-          class IptvEngine {
-            static Future<List<IptvItem>> parseM3U(String url) async {
-              final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 25));
-              if (response.statusCode != 200) throw Exception('تعذر الاتصال بالخادم');
-
-              final favs = await StorageManager.getFavorites();
-              final lines = const LineSplitter().convert(utf8.decode(response.bodyBytes, allowMalformed: true));
-              List<IptvItem> items = [];
-
-              String? currentName;
-              String? currentLogo;
-              String? currentGroup;
-
-              for (int i = 0; i < lines.length; i++) {
-                String line = lines[i].trim();
-                if (line.startsWith('#EXTINF:')) {
-                  final logoMatch = RegExp(r'tvg-logo="([^"]*)"').firstMatch(line);
-                  currentLogo = logoMatch?.group(1) ?? '';
-                  final groupMatch = RegExp(r'group-title="([^"]*)"').firstMatch(line);
-                  currentGroup = groupMatch?.group(1) ?? 'عام';
-                  final nameParts = line.split(',');
-                  currentName = nameParts.length > 1 ? nameParts.last.trim() : 'قناة ${items.length + 1}';
-                } else if (line.startsWith('http') || line.startsWith('rtmp')) {
-                  if (currentName != null) {
-                    ContentType type = ContentType.live;
-                    final lowerUrl = line.toLowerCase();
-                    if (lowerUrl.contains('/movie/') || lowerUrl.endsWith('.mp4') || lowerUrl.endsWith('.mkv')) {
-                      type = ContentType.movie;
-                    } else if (lowerUrl.contains('/series/')) {
-                      type = ContentType.series;
-                    }
-                    items.add(IptvItem(
-                      id: '${i}_${line.hashCode}',
-                      name: currentName,
-                      logo: currentLogo ?? '',
-                      group: (currentGroup == null || currentGroup.isEmpty) ? 'عام' : currentGroup,
-                      streamUrl: line,
-                      type: type,
-                      isFavorite: favs.contains(line),
-                    ));
-                    currentName = null;
+              private void stopNativeVideo() {
+                  if (nativePlayer.isPlaying()) {
+                      nativePlayer.stopPlayback();
                   }
-                }
+                  videoOverlay.setVisibility(View.GONE);
+                  webView.requestFocus();
               }
-              return items;
-            }
 
-            static Future<List<IptvItem>> connectXtream(String server, String user, String pass) async {
-              String cleanServer = server.trim();
-              if (!cleanServer.startsWith('http')) cleanServer = 'http://$cleanServer';
-              if (cleanServer.endsWith('/')) cleanServer = cleanServer.substring(0, cleanServer.length - 1);
-              final m3uUrl = '$cleanServer/get.php?username=$user&password=$pass&type=m3u_plus&output=ts';
-              return await parseM3U(m3uUrl);
-            }
-          }
-
-          class LoginScreen extends StatefulWidget {
-            const LoginScreen({super.key});
-
-            @override
-            State<LoginScreen> createState() => _LoginScreenState();
-          }
-
-          class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStateMixin {
-            late TabController _tabController;
-            final TextEditingController _m3uController = TextEditingController(text: 'https://iptv-org.github.io/iptv/index.m3u');
-            final TextEditingController _xtreamServer = TextEditingController();
-            final TextEditingController _xtreamUser = TextEditingController();
-            final TextEditingController _xtreamPass = TextEditingController();
-            final TextEditingController _stalkerUrl = TextEditingController();
-            final TextEditingController _stalkerMac = TextEditingController(text: '00:1A:79:A1:B2:C3');
-
-            bool _isLoading = false;
-            HttpServer? _qrServer;
-            String _qrUrl = 'http://192.168.1.1:8888';
-
-            @override
-            void initState() {
-              super.initState();
-              _tabController = TabController(length: 4, vsync: this);
-              _startLocalQrServer();
-            }
-
-            Future<void> _startLocalQrServer() async {
-              try {
-                String localIp = '127.0.0.1';
-                for (var interface in await NetworkInterface.list()) {
-                  for (var addr in interface.addresses) {
-                    if (addr.type == InternetAddressType.IPv4 && !addr.isLoopback) {
-                      localIp = addr.address;
-                      break;
-                    }
+              public class NativeBridge {
+                  @JavascriptInterface
+                  public String fetchUrl(String urlStr) {
+                      try {
+                          URL url = new URL(urlStr);
+                          HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                          conn.setConnectTimeout(20000);
+                          conn.setReadTimeout(20000);
+                          conn.setRequestProperty("User-Agent", "IPTV-GOLD-Haydi3D/1.0");
+                          BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                          StringBuilder sb = new StringBuilder();
+                          String line;
+                          int count = 0;
+                          while ((line = reader.readLine()) != null && count < 12000) {
+                              sb.append(line).append("\\n");
+                              count++;
+                          }
+                          reader.close();
+                          return sb.toString();
+                      } catch (Exception e) {
+                          return "ERROR:" + e.getMessage();
+                      }
                   }
-                }
-                _qrServer = await HttpServer.bind(InternetAddress.anyIPv4, 8888);
-                if (mounted) setState(() => _qrUrl = 'http://$localIp:8888');
-                _qrServer!.listen((HttpRequest request) async {
-                  if (request.method == 'GET') {
-                    request.response.headers.contentType = ContentType.html;
-                    request.response.write('<html><body style="background:#000;color:gold;text-align:center;padding:40px;"><h2>IPTV GOLD - Haydi 3D</h2><form method="POST" action="/send"><input name="m3u" placeholder="M3U URL" style="padding:10px;width:80%"/><br><br><button type="submit" style="padding:12px 24px;background:gold;border:none;font-weight:bold;">Send to TV</button></form></body></html>');
-                    await request.response.close();
-                  } else if (request.method == 'POST') {
-                    final content = await utf8.decoder.bind(request).join();
-                    final params = Uri.splitQueryString(content);
-                    final m3u = params['m3u'] ?? '';
-                    request.response.write('OK');
-                    await request.response.close();
-                    if (m3u.isNotEmpty && mounted) {
-                      _m3uController.text = m3u;
-                      _connect(() => IptvEngine.parseM3U(m3u));
-                    }
+
+                  @JavascriptInterface
+                  public void playNative(final String streamUrl, final String title) {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              try {
+                                  videoOverlay.setVisibility(View.VISIBLE);
+                                  MediaController mc = new MediaController(MainActivity.this);
+                                  nativePlayer.setMediaController(mc);
+                                  nativePlayer.setVideoURI(Uri.parse(streamUrl));
+                                  nativePlayer.requestFocus();
+                                  nativePlayer.start();
+                                  Toast.makeText(MainActivity.this, "تشغيل: " + title, Toast.LENGTH_SHORT).show();
+                              } catch (Exception e) {
+                                  Toast.makeText(MainActivity.this, "تعذر تشغيل الرابط", Toast.LENGTH_SHORT).show();
+                              }
+                          }
+                      });
                   }
-                });
-              } catch (_) {}
-            }
-
-            @override
-            void dispose() {
-              _qrServer?.close(force: true);
-              _tabController.dispose();
-              super.dispose();
-            }
-
-            Future<void> _connect(Future<List<IptvItem>> Function() loader) async {
-              setState(() => _isLoading = true);
-              try {
-                final items = await loader();
-                if (items.isEmpty) throw Exception('القائمة فارغة');
-                if (!mounted) return;
-                Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => MainDashboard(items: items)));
-              } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()), backgroundColor: Colors.red));
-                }
-              } finally {
-                if (mounted) setState(() => _isLoading = false);
               }
-            }
 
-            @override
-            Widget build(BuildContext context) {
-              final qrImageUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${Uri.encodeComponent(_qrUrl)}';
-              return Scaffold(
-                body: Container(
-                  decoration: const BoxDecoration(
-                    gradient: RadialGradient(center: Alignment.topCenter, radius: 1.5, colors: [Color(0xFF332607), LuxuryTheme.bgDark, Colors.black]),
-                  ),
-                  child: Center(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(24),
-                      child: Container(
-                        width: 680,
-                        padding: const EdgeInsets.all(30),
-                        decoration: BoxDecoration(
-                          color: LuxuryTheme.cardDark,
-                          borderRadius: BorderRadius.circular(24),
-                          border: Border.all(color: LuxuryTheme.goldPrimary, width: 1.5),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.live_tv_rounded, size: 54, color: LuxuryTheme.goldPrimary),
-                            const SizedBox(height: 8),
-                            const Text('IPTV GOLD', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: LuxuryTheme.goldPrimary, letterSpacing: 3)),
-                            const Text('HAYDI 3D LUXURY EDITION', style: TextStyle(fontSize: 11, color: Colors.white54, letterSpacing: 4)),
-                            const SizedBox(height: 24),
-                            TabBar(
-                              controller: _tabController,
-                              indicatorColor: LuxuryTheme.goldPrimary,
-                              labelColor: LuxuryTheme.goldPrimary,
-                              unselectedLabelColor: Colors.white54,
-                              tabs: const [
-                                Tab(icon: Icon(Icons.playlist_play), text: 'M3U'),
-                                Tab(icon: Icon(Icons.cloud_sync), text: 'Xtream'),
-                                Tab(icon: Icon(Icons.router), text: 'Stalker'),
-                                Tab(icon: Icon(Icons.qr_code_2), text: 'QR Code'),
-                              ],
-                            ),
-                            const SizedBox(height: 20),
-                            SizedBox(
-                              height: 220,
-                              child: TabBarView(
-                                controller: _tabController,
-                                children: [
-                                  Column(
-                                    children: [
-                                      TextField(controller: _m3uController, decoration: const InputDecoration(labelText: 'رابط قائمة M3U / M3U8', prefixIcon: Icon(Icons.link))),
-                                      const Spacer(),
-                                      _goldBtn('اتصال وتشغيل القنوات', () => _connect(() => IptvEngine.parseM3U(_m3uController.text.trim()))),
-                                    ],
-                                  ),
-                                  Column(
-                                    children: [
-                                      TextField(controller: _xtreamServer, decoration: const InputDecoration(labelText: 'Server URL (http://server:port)', isDense: true)),
-                                      const SizedBox(height: 10),
-                                      Row(
-                                        children: [
-                                          Expanded(child: TextField(controller: _xtreamUser, decoration: const InputDecoration(labelText: 'Username', isDense: true))),
-                                          const SizedBox(width: 10),
-                                          Expanded(child: TextField(controller: _xtreamPass, obscureText: true, decoration: const InputDecoration(labelText: 'Password', isDense: true))),
-                                        ],
-                                      ),
-                                      const Spacer(),
-                                      _goldBtn('دخول عبر Xtream Codes', () => _connect(() => IptvEngine.connectXtream(_xtreamServer.text, _xtreamUser.text, _xtreamPass.text))),
-                                    ],
-                                  ),
-                                  Column(
-                                    children: [
-                                      TextField(controller: _stalkerUrl, decoration: const InputDecoration(labelText: 'Stalker Portal URL', isDense: true)),
-                                      const SizedBox(height: 10),
-                                      TextField(controller: _stalkerMac, decoration: const InputDecoration(labelText: 'MAC Address', isDense: true)),
-                                      const Spacer(),
-                                      _goldBtn('اتصال عبر بوابة Stalker', () => _connect(() => IptvEngine.parseM3U(_m3uController.text.trim()))),
-                                    ],
-                                  ),
-                                  Row(
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.all(8),
-                                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
-                                        child: Image.network(
-                                          qrImageUrl,
-                                          width: 140,
-                                          height: 140,
-                                          errorBuilder: (_, __, ___) => const Icon(Icons.qr_code_2, size: 120, color: Colors.black),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 20),
-                                      Expanded(child: Text('امسح الرمز بهاتفك لإرسال قائمة القنوات فوراً للتلفزيون:\n$_qrUrl', style: const TextStyle(color: Colors.white70))),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (_isLoading) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator(color: LuxuryTheme.goldPrimary)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }
-
-            Widget _goldBtn(String text, VoidCallback onTap) {
-              return SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: LuxuryTheme.goldPrimary, foregroundColor: Colors.black),
-                  onPressed: _isLoading ? null : onTap,
-                  child: Text(text, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                ),
-              );
-            }
-          }
-
-          class MainDashboard extends StatefulWidget {
-            final List<IptvItem> items;
-            const MainDashboard({super.key, required this.items});
-
-            @override
-            State<MainDashboard> createState() => _MainDashboardState();
-          }
-
-          class _MainDashboardState extends State<MainDashboard> {
-            int _navIndex = 0;
-            String _selectedCategory = 'الكل';
-            String _searchText = '';
-
-            List<IptvItem> get _currentList {
-              return widget.items.where((item) {
-                if (_navIndex == 0 && item.type != ContentType.live) return false;
-                if (_navIndex == 1 && item.type != ContentType.movie) return false;
-                if (_navIndex == 2 && item.type != ContentType.series) return false;
-                if (_navIndex == 3 && !item.isFavorite) return false;
-                final matchCat = _selectedCategory == 'الكل' || item.group == _selectedCategory;
-                final matchSearch = item.name.toLowerCase().contains(_searchText.toLowerCase());
-                return matchCat && matchSearch;
-              }).toList();
-            }
-
-            List<String> get _categories {
-              final Set<String> cats = {'الكل'};
-              for (var i in widget.items) {
-                cats.add(i.group);
-              }
-              return cats.toList();
-            }
-
-            @override
-            Widget build(BuildContext context) {
-              final isWide = MediaQuery.of(context).size.width >= 700;
-              final filtered = _currentList;
-
-              return Scaffold(
-                body: Row(
-                  children: [
-                    if (isWide)
-                      Container(
-                        width: 230,
-                        color: LuxuryTheme.cardDark,
-                        child: Column(
-                          children: [
-                            const SizedBox(height: 28),
-                            const Icon(Icons.live_tv_rounded, color: LuxuryTheme.goldPrimary, size: 42),
-                            const SizedBox(height: 6),
-                            const Text('IPTV GOLD', style: TextStyle(color: LuxuryTheme.goldPrimary, fontSize: 20, fontWeight: FontWeight.bold)),
-                            const Text('Haydi 3D', style: TextStyle(color: Colors.white38, fontSize: 11)),
-                            const SizedBox(height: 24),
-                            _sideTile(0, Icons.live_tv, 'البث المباشر'),
-                            _sideTile(1, Icons.movie, 'الأفلام'),
-                            _sideTile(2, Icons.video_library, 'المسلسلات'),
-                            _sideTile(3, Icons.star, 'المفضلة'),
-                            const Spacer(),
-                            ListTile(
-                              leading: const Icon(Icons.logout, color: Colors.redAccent),
-                              title: const Text('خروج', style: TextStyle(color: Colors.redAccent)),
-                              onTap: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen())),
-                            ),
-                          ],
-                        ),
-                      ),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: TextField(
-                              onChanged: (v) => setState(() => _searchText = v),
-                              decoration: InputDecoration(
-                                hintText: 'ابحث عن قناة أو فيلم...',
-                                prefixIcon: const Icon(Icons.search, color: LuxuryTheme.goldPrimary),
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(25)),
-                              ),
-                            ),
-                          ),
-                          SizedBox(
-                            height: 45,
-                            child: ListView.builder(
-                              scrollDirection: Axis.horizontal,
-                              padding: const EdgeInsets.symmetric(horizontal: 16),
-                              itemCount: _categories.length,
-                              itemBuilder: (context, index) {
-                                final cat = _categories[index];
-                                final sel = cat == _selectedCategory;
-                                return Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: ChoiceChip(
-                                    label: Text(cat),
-                                    selected: sel,
-                                    selectedColor: LuxuryTheme.goldPrimary,
-                                    labelStyle: TextStyle(color: sel ? Colors.black : Colors.white),
-                                    onSelected: (_) => setState(() => _selectedCategory = cat),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                          Expanded(
-                            child: GridView.builder(
-                              padding: const EdgeInsets.all(20),
-                              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: isWide ? 5 : 2,
-                                childAspectRatio: 1.1,
-                                crossAxisSpacing: 16,
-                                mainAxisSpacing: 16,
-                              ),
-                              itemCount: filtered.length,
-                              itemBuilder: (context, idx) {
-                                final item = filtered[idx];
-                                return Haydi3DCard(
-                                  item: item,
-                                  onSelect: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VideoPlayerScreen(playlist: filtered, initialIndex: idx))),
-                                  onFavToggle: () async {
-                                    await StorageManager.toggleFavorite(item.streamUrl);
-                                    setState(() => item.isFavorite = !item.isFavorite);
-                                  },
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                bottomNavigationBar: isWide
-                    ? null
-                    : BottomNavigationBar(
-                        currentIndex: _navIndex,
-                        backgroundColor: LuxuryTheme.cardDark,
-                        selectedItemColor: LuxuryTheme.goldPrimary,
-                        unselectedItemColor: Colors.white54,
-                        type: BottomNavigationBarType.fixed,
-                        onTap: (v) => setState(() => _navIndex = v),
-                        items: const [
-                          BottomNavigationBarItem(icon: Icon(Icons.live_tv), label: 'مباشر'),
-                          BottomNavigationBarItem(icon: Icon(Icons.movie), label: 'أفلام'),
-                          BottomNavigationBarItem(icon: Icon(Icons.video_library), label: 'مسلسلات'),
-                          BottomNavigationBarItem(icon: Icon(Icons.star), label: 'المفضلة'),
-                        ],
-                      ),
-              );
-            }
-
-            Widget _sideTile(int idx, IconData icon, String title) {
-              final sel = _navIndex == idx;
-              return ListTile(
-                tileColor: sel ? LuxuryTheme.goldPrimary : Colors.transparent,
-                leading: Icon(icon, color: sel ? Colors.black : Colors.white70),
-                title: Text(title, style: TextStyle(color: sel ? Colors.black : Colors.white, fontWeight: FontWeight.bold)),
-                onTap: () => setState(() => _navIndex = idx),
-              );
-            }
-          }
-
-          class Haydi3DCard extends StatefulWidget {
-            final IptvItem item;
-            final VoidCallback onSelect;
-            final VoidCallback onFavToggle;
-
-            const Haydi3DCard({super.key, required this.item, required this.onSelect, required this.onFavToggle});
-
-            @override
-            State<Haydi3DCard> createState() => _Haydi3DCardState();
-          }
-
-          class _Haydi3DCardState extends State<Haydi3DCard> {
-            bool _focused = false;
-
-            @override
-            Widget build(BuildContext context) {
-              return FocusableActionDetector(
-                onShowFocusHighlight: (f) => setState(() => _focused = f),
-                actions: <Type, Action<Intent>>{
-                  ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => widget.onSelect()),
-                },
-                child: GestureDetector(
-                  onTap: widget.onSelect,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    transform: _focused ? (Matrix4.identity()..scale(1.06)) : Matrix4.identity(),
-                    decoration: BoxDecoration(
-                      color: LuxuryTheme.cardDark,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: _focused ? LuxuryTheme.goldPrimary : Colors.white12, width: _focused ? 3 : 1),
-                    ),
-                    child: Stack(
-                      children: [
-                        Column(
-                          children: [
-                            Expanded(
-                              child: Center(
-                                child: widget.item.logo.isNotEmpty
-                                    ? Padding(
-                                        padding: const EdgeInsets.all(12.0),
-                                        child: Image.network(widget.item.logo, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.live_tv, size: 44, color: LuxuryTheme.goldPrimary)),
-                                      )
-                                    : const Icon(Icons.live_tv, size: 44, color: LuxuryTheme.goldPrimary),
-                              ),
-                            ),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(8),
-                              color: _focused ? LuxuryTheme.goldPrimary : Colors.black87,
-                              child: Text(
-                                widget.item.name,
-                                textAlign: TextAlign.center,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: _focused ? Colors.black : Colors.white, fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                          ],
-                        ),
-                        Positioned(
-                          top: 4,
-                          right: 4,
-                          child: IconButton(
-                            icon: Icon(widget.item.isFavorite ? Icons.star : Icons.star_border, color: widget.item.isFavorite ? LuxuryTheme.goldPrimary : Colors.white38),
-                            onPressed: widget.onFavToggle,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }
-          }
-
-          class VideoPlayerScreen extends StatefulWidget {
-            final List<IptvItem> playlist;
-            final int initialIndex;
-
-            const VideoPlayerScreen({super.key, required this.playlist, required this.initialIndex});
-
-            @override
-            State<VideoPlayerScreen> createState() => _VideoPlayerScreenState();
-          }
-
-          class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
-            late int _currentIndex;
-            VideoPlayerController? _vController;
-            bool _hasError = false;
-            bool _isReady = false;
-
-            @override
-            void initState() {
-              super.initState();
-              _currentIndex = widget.initialIndex;
-              _loadChannel(_currentIndex);
-            }
-
-            Future<void> _loadChannel(int index) async {
-              setState(() {
-                _hasError = false;
-                _isReady = false;
-              });
-              final oldV = _vController;
-              _vController = null;
-              await oldV?.dispose();
-
-              try {
-                final ctrl = VideoPlayerController.networkUrl(Uri.parse(widget.playlist[index].streamUrl));
-                _vController = ctrl;
-                await ctrl.initialize();
-                await ctrl.play();
-                if (mounted) setState(() => _isReady = true);
-              } catch (e) {
-                if (mounted) setState(() => _hasError = true);
-              }
-            }
-
-            void _zap(int delta) {
-              int next = (_currentIndex + delta) % widget.playlist.length;
-              if (next < 0) next = widget.playlist.length - 1;
-              _currentIndex = next;
-              _loadChannel(_currentIndex);
-            }
-
-            @override
-            void dispose() {
-              _vController?.dispose();
-              super.dispose();
-            }
-
-            @override
-            Widget build(BuildContext context) {
-              final item = widget.playlist[_currentIndex];
-              return Scaffold(
-                backgroundColor: Colors.black,
-                appBar: AppBar(
-                  backgroundColor: Colors.black87,
-                  title: Text(item.name, style: const TextStyle(color: LuxuryTheme.goldPrimary)),
-                  actions: [
-                    IconButton(icon: const Icon(Icons.skip_previous, color: LuxuryTheme.goldPrimary), onPressed: () => _zap(-1)),
-                    IconButton(icon: const Icon(Icons.skip_next, color: LuxuryTheme.goldPrimary), onPressed: () => _zap(1)),
-                  ],
-                ),
-                body: Center(
-                  child: _hasError
-                      ? Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.error_outline, color: LuxuryTheme.goldPrimary, size: 60),
-                            const SizedBox(height: 12),
-                            const Text('البث غير متاح حالياً لهذه القناة', style: TextStyle(color: Colors.white)),
-                            const SizedBox(height: 12),
-                            ElevatedButton(
-                              style: ElevatedButton.styleFrom(backgroundColor: LuxuryTheme.goldPrimary, foregroundColor: Colors.black),
-                              onPressed: () => _zap(1),
-                              child: const Text('القناة التالية'),
-                            ),
-                          ],
-                        )
-                      : (_isReady && _vController != null)
-                          ? AspectRatio(
-                              aspectRatio: _vController!.value.aspectRatio,
-                              child: VideoPlayer(_vController!),
-                            )
-                          : const CircularProgressIndicator(color: LuxuryTheme.goldPrimary),
-                ),
-              );
-            }
-          }
-          '''
-          open("lib/main.dart", "w", encoding="utf-8").write(dart_code.strip())
-
-      - name: Build Release APK
-        run: flutter build apk --release --no-tree-shake-icons
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: IPTV-GOLD-Haydi3D-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+              @Override
+              public boolean onKeyDown(int keyCode, KeyEvent event) {
+                  if (keyCode == KeyEvent.KEYCODE_BACK) {
+                      if (videoOverlay.getVisibility() == View.VISIBLE) {
+                          stopNativeVideo();
+                          return true;
+                      }
+                      
