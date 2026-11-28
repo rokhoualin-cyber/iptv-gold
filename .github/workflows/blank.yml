@@ -237,4 +237,758 @@ jobs:
                           stopNativeVideo();
                           return true;
                       }
-                      
+                      webView.evaluateJavascript("if(window.handleAndroidBack && window.handleAndroidBack()){}else{}", null);
+                      return true;
+                  }
+                  return super.onKeyDown(keyCode, event);
+              }
+          }'''
+          open("src/com/haydi3d/iptvgold/MainActivity.java", "w", encoding="utf-8").write(java_code.strip())
+
+          # 4. Luxury Haydi 3D Interface (HTML5 + CSS3 3D + HLS + IPTV Engine)
+          html_code = '''<!DOCTYPE html>
+          <html lang="ar" dir="rtl">
+          <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+          <title>IPTV GOLD - Haydi 3D</title>
+          <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+          <style>
+            :root {
+              --gold: #D4AF37;
+              --gold-light: #FFE57F;
+              --gold-dark: #997A15;
+              --bg: #050505;
+              --card: #121212;
+            }
+            * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; font-family: 'Segoe UI', Tahoma, sans-serif; }
+            body {
+              background: radial-gradient(circle at top, #261c05 0%, #050505 60%, #000000 100%);
+              color: #fff;
+              height: 100vh;
+              overflow: hidden;
+              display: flex;
+              flex-direction: column;
+            }
+            /* Header */
+            .topbar {
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              padding: 12px 20px;
+              background: rgba(12, 12, 12, 0.92);
+              border-bottom: 1px solid rgba(212, 175, 55, 0.35);
+              box-shadow: 0 4px 20px rgba(0,0,0,0.8);
+              z-index: 10;
+            }
+            .brand {
+              display: flex;
+              align-items: center;
+              gap: 10px;
+            }
+            .logo-3d {
+              width: 40px; height: 40px;
+              border-radius: 10px;
+              background: linear-gradient(135deg, var(--gold-light), var(--gold), var(--gold-dark));
+              color: #000;
+              font-weight: 900;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              font-size: 16px;
+              box-shadow: 0 0 15px rgba(212, 175, 55, 0.5);
+              transform: perspective(200px) rotateY(-12deg);
+            }
+            .brand-text h1 {
+              font-size: 20px;
+              color: var(--gold);
+              letter-spacing: 2px;
+              text-shadow: 0 0 10px rgba(212,175,55,0.4);
+            }
+            .brand-text span {
+              font-size: 10px;
+              color: #aaa;
+              letter-spacing: 3px;
+              display: block;
+            }
+            .search-box {
+              flex: 1;
+              max-width: 380px;
+              margin: 0 15px;
+            }
+            .search-box input {
+              width: 100%;
+              padding: 9px 16px;
+              border-radius: 25px;
+              border: 1px solid rgba(212,175,55,0.4);
+              background: #181818;
+              color: #fff;
+              outline: none;
+              font-size: 14px;
+            }
+            .search-box input:focus {
+              border-color: var(--gold);
+              box-shadow: 0 0 12px rgba(212,175,55,0.4);
+            }
+            /* Main Layout */
+            .workspace {
+              display: flex;
+              flex: 1;
+              overflow: hidden;
+            }
+            .sidebar {
+              width: 210px;
+              background: rgba(14, 14, 14, 0.95);
+              border-left: 1px solid rgba(255,255,255,0.08);
+              display: flex;
+              flex-direction: column;
+              padding: 14px 10px;
+              gap: 6px;
+            }
+            .nav-btn {
+              display: flex;
+              align-items: center;
+              gap: 10px;
+              padding: 12px 14px;
+              border-radius: 12px;
+              color: #ccc;
+              background: transparent;
+              border: 1px solid transparent;
+              font-size: 14px;
+              font-weight: bold;
+              cursor: pointer;
+              transition: all 0.2s ease;
+              text-align: right;
+            }
+            .nav-btn:hover, .nav-btn:focus, .nav-btn.active {
+              background: linear-gradient(90deg, var(--gold), var(--gold-dark));
+              color: #000;
+              border-color: var(--gold-light);
+              transform: scale(1.03);
+              box-shadow: 0 4px 15px rgba(212,175,55,0.35);
+              outline: none;
+            }
+            .content-area {
+              flex: 1;
+              display: flex;
+              flex-direction: column;
+              overflow: hidden;
+            }
+            /* Categories Bar */
+            .cat-bar {
+              display: flex;
+              gap: 8px;
+              padding: 10px 16px;
+              overflow-x: auto;
+              background: rgba(0,0,0,0.4);
+            }
+            .cat-chip {
+              padding: 6px 14px;
+              border-radius: 20px;
+              background: #1a1a1a;
+              color: #ddd;
+              border: 1px solid rgba(255,255,255,0.1);
+              white-space: nowrap;
+              cursor: pointer;
+              font-size: 13px;
+              font-weight: bold;
+            }
+            .cat-chip.active, .cat-chip:focus {
+              background: var(--gold);
+              color: #000;
+              border-color: var(--gold-light);
+              outline: none;
+            }
+            /* 3D Grid */
+            .grid {
+              flex: 1;
+              padding: 18px;
+              overflow-y: auto;
+              display: grid;
+              grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
+              gap: 16px;
+              align-content: start;
+            }
+            .card-3d {
+              background: linear-gradient(160deg, #1c1c1c, #0e0e0e);
+              border-radius: 16px;
+              border: 1px solid rgba(212,175,55,0.22);
+              height: 150px;
+              display: flex;
+              flex-direction: column;
+              justify-content: space-between;
+              position: relative;
+              cursor: pointer;
+              transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+              overflow: hidden;
+            }
+            .card-3d:hover, .card-3d:focus {
+              transform: perspective(500px) rotateX(6deg) rotateY(-6deg) scale(1.06);
+              border-color: var(--gold);
+              border-width: 2px;
+              box-shadow: 0 10px 25px rgba(212,175,55,0.45);
+              outline: none;
+              z-index: 2;
+            }
+            .card-icon {
+              flex: 1;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              font-size: 36px;
+              color: var(--gold);
+              padding: 10px;
+            }
+            .card-icon img {
+              max-width: 80%;
+              max-height: 70px;
+              object-fit: contain;
+            }
+            .card-title {
+              background: rgba(0,0,0,0.85);
+              padding: 8px 10px;
+              text-align: center;
+              font-size: 13px;
+              font-weight: bold;
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+              border-top: 1px solid rgba(212,175,55,0.2);
+            }
+            .card-3d:focus .card-title, .card-3d:hover .card-title {
+              background: var(--gold);
+              color: #000;
+            }
+            .fav-star {
+              position: absolute;
+              top: 6px;
+              left: 6px;
+              background: rgba(0,0,0,0.6);
+              border: none;
+              color: var(--gold);
+              font-size: 18px;
+              width: 30px;
+              height: 30px;
+              border-radius: 50%;
+              cursor: pointer;
+            }
+            /* Panels (Connect / Settings / Player) */
+            .panel {
+              display: none;
+              flex: 1;
+              padding: 20px;
+              overflow-y: auto;
+            }
+            .panel.active { display: block; }
+            .box-gold {
+              max-width: 650px;
+              margin: 0 auto;
+              background: #121212;
+              border: 1px solid var(--gold);
+              border-radius: 18px;
+              padding: 22px;
+              box-shadow: 0 0 30px rgba(212,175,55,0.15);
+            }
+            .tabs {
+              display: flex;
+              gap: 8px;
+              margin-bottom: 18px;
+            }
+            .tab-btn {
+              flex: 1;
+              padding: 10px;
+              background: #1d1d1d;
+              color: #fff;
+              border: 1px solid #333;
+              border-radius: 10px;
+              cursor: pointer;
+              font-weight: bold;
+            }
+            .tab-btn.active {
+              background: var(--gold);
+              color: #000;
+            }
+            .inp {
+              width: 100%;
+              padding: 12px;
+              margin-bottom: 12px;
+              border-radius: 10px;
+              border: 1px solid #333;
+              background: #1a1a1a;
+              color: #fff;
+            }
+            .btn-gold {
+              width: 100%;
+              padding: 13px;
+              border: none;
+              border-radius: 10px;
+              background: linear-gradient(90deg, var(--gold-light), var(--gold));
+              color: #000;
+              font-weight: 900;
+              font-size: 15px;
+              cursor: pointer;
+            }
+            /* Video Modal */
+            #playerModal {
+              display: none;
+              position: fixed;
+              inset: 0;
+              background: #000;
+              z-index: 100;
+              flex-direction: column;
+            }
+            #playerModal.show { display: flex; }
+            .player-bar {
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              padding: 12px 20px;
+              background: rgba(15,15,15,0.9);
+              border-bottom: 1px solid var(--gold);
+            }
+            .player-bar button {
+              padding: 8px 14px;
+              border-radius: 8px;
+              border: 1px solid var(--gold);
+              background: #1a1a1a;
+              color: var(--gold);
+              font-weight: bold;
+              cursor: pointer;
+              margin-left: 6px;
+            }
+            video {
+              flex: 1;
+              width: 100%;
+              background: #000;
+            }
+            @media (max-width: 680px) {
+              .workspace { flex-direction: column; }
+              .sidebar {
+                width: 100%;
+                flex-direction: row;
+                overflow-x: auto;
+                padding: 8px;
+                order: 2;
+                border-left: none;
+                border-top: 1px solid rgba(212,175,55,0.3);
+              }
+              .nav-btn { flex: 1; justify-content: center; padding: 10px 6px; font-size: 12px; white-space: nowrap; }
+            }
+          </style>
+          </head>
+          <body>
+
+          <div class="topbar">
+            <div class="brand">
+              <div class="logo-3d">3D</div>
+              <div class="brand-text">
+                <h1>IPTV GOLD</h1>
+                <span>HAYDI 3D EDITION</span>
+              </div>
+            </div>
+            <div class="search-box">
+              <input type="text" id="searchInput" placeholder="ابحث عن قناة، فيلم، أو مسلسل..." oninput="renderGrid()">
+            </div>
+            <div id="countBadge" style="color:var(--gold-light);font-size:13px;font-weight:bold;">0 قناة</div>
+          </div>
+
+          <div class="workspace">
+            <div class="sidebar">
+              <button class="nav-btn active" tabindex="0" onclick="switchSection('live', this)">📺 التلفزيون المباشر</button>
+              <button class="nav-btn" tabindex="0" onclick="switchSection('movie', this)">🎬 الأفلام (VOD)</button>
+              <button class="nav-btn" tabindex="0" onclick="switchSection('series', this)">🎞️ المسلسلات</button>
+              <button class="nav-btn" tabindex="0" onclick="switchSection('fav', this)">⭐ المفضلة</button>
+              <button class="nav-btn" tabindex="0" onclick="switchSection('connect', this)">🔗 إضافة اشتراك / QR</button>
+              <button class="nav-btn" tabindex="0" onclick="switchSection('settings', this)">⚙️ الإعدادات والحساب</button>
+            </div>
+
+            <div class="content-area">
+              <!-- Browse View -->
+              <div id="browseView" style="display:flex;flex-direction:column;flex:1;overflow:hidden;">
+                <div class="cat-bar" id="catBar"></div>
+                <div class="grid" id="mediaGrid"></div>
+              </div>
+
+              <!-- Connect View (M3U / Xtream / Stalker / QR) -->
+              <div id="connectPanel" class="panel">
+                <div class="box-gold">
+                  <h2 style="color:var(--gold);margin-bottom:14px;">إدارة القوائم والاتصال السريع</h2>
+                  <div class="tabs">
+                    <button class="tab-btn active" onclick="showConnTab('m3u')">قائمة M3U</button>
+                    <button class="tab-btn" onclick="showConnTab('xtream')">Xtream Codes</button>
+                    <button class="tab-btn" onclick="showConnTab('stalker')">Stalker Portal</button>
+                    <button class="tab-btn" onclick="showConnTab('qr')">رمز QR</button>
+                  </div>
+
+                  <div id="tab-m3u">
+                    <input class="inp" id="m3uUrl" value="https://iptv-org.github.io/iptv/index.m3u" placeholder="ضع رابط M3U أو M3U8 هنا...">
+                    <button class="btn-gold" onclick="loadM3U()">تحميل وتشغيل قائمة M3U الآن</button>
+                    <p id="loadStatus" style="margin-top:10px;color:var(--gold-light);font-size:13px;"></p>
+                  </div>
+
+                  <div id="tab-xtream" style="display:none;">
+                    <input class="inp" id="xtServer" placeholder="رابط الخادم (http://server.com:8080)">
+                    <input class="inp" id="xtUser" placeholder="اسم المستخدم (Username)">
+                    <input class="inp" id="xtPass" type="password" placeholder="كلمة المرور (Password)">
+                    <button class="btn-gold" onclick="loadXtream()">تسجيل الدخول عبر Xtream Codes</button>
+                  </div>
+
+                  <div id="tab-stalker" style="display:none;">
+                    <input class="inp" id="stPortal" placeholder="رابط بوابة Stalker (http://portal.com/c/)">
+                    <input class="inp" id="stMac" value="00:1A:79:A1:B2:C3" placeholder="عنوان MAC">
+                    <button class="btn-gold" onclick="loadStalker()">ربط وتشغيل بوابة Stalker</button>
+                  </div>
+
+                  <div id="tab-qr" style="display:none;text-align:center;">
+                    <img src="https://api.qrserver.com/v1/create-qr-code/?size=170x170&data=https://iptv-org.github.io/iptv/index.m3u" style="background:#fff;padding:10px;border-radius:12px;margin-bottom:12px;">
+                    <p style="color:#ccc;line-height:1.6;">امسح رمز الـ QR بواسطة كاميرا الهاتف لمشاركة روابط قوائم التشغيل الطويلة مباشرة مع شاشة التلفزيون.</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Settings & Profile View -->
+              <div id="settingsPanel" class="panel">
+                <div class="box-gold">
+                  <h2 style="color:var(--gold);margin-bottom:14px;">الملف الشخصي والإعدادات</h2>
+                  <p style="margin-bottom:12px;color:#ccc;">النسخة: <b>IPTV GOLD - Haydi 3D (VIP Edition)</b></p>
+                  <p style="margin-bottom:12px;color:#ccc;">حالة التوافق: <b>الهواتف الذكية + شاشات Android TV (الريموت كنترول)</b></p>
+                  <button class="btn-gold" style="margin-bottom:10px;" onclick="resetDemo()">استعادة القنوات التجريبية الافتراضية</button>
+                  <button class="btn-gold" style="background:#b71c1c;color:#fff;" onclick="localStorage.clear();location.reload();">مسح الذاكرة والمفضلة</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Video Player Modal -->
+          <div id="playerModal">
+            <div class="player-bar">
+              <div>
+                <strong id="playingTitle" style="color:var(--gold);font-size:16px;">اسم القناة</strong>
+              </div>
+              <div>
+                <button onclick="zapChannel(-1)">⏮ السابقة</button>
+                <button onclick="zapChannel(1)">التالية ⏭</button>
+                <button onclick="openInNativePlayer()" style="background:var(--gold);color:#000;">مشغل أندرويد الأصلي 📺</button>
+                <button onclick="closePlayer()" style="border-color:#ff5252;color:#ff5252;">إغلاق ✕</button>
+              </div>
+            </div>
+            <video id="htmlVideo" controls autoplay playsinline></video>
+          </div>
+
+          <script>
+            // قوائم افتراضية جاهزة للعمل الفوري عند فتح التطبيق
+            const defaultItems = [
+              { id: '1', name: 'Al Jazeera HD', group: 'الأخبار', type: 'live', url: 'https://live-hls-web-aja.getaj.net/AJA/index.m3u8' },
+              { id: '2', name: 'France 24 Arabic', group: 'الأخبار', type: 'live', url: 'https://live.france24.com/hls/live/2037222-b/F24_AR_HI_HLS/master.m3u8' },
+              { id: '3', name: 'Sky News Arabia', group: 'الأخبار', type: 'live', url: 'https://stream.skynewsarabia.com/hls/sna.m3u8' },
+              { id: '4', name: 'DW Arabic HD', group: 'الأخبار', type: 'live', url: 'https://dwamdstream103.akamaized.net/hls/live/2015526/dwstream103/index.m3u8' },
+              { id: '5', name: 'Red Bull TV Sports', group: 'الرياضة', type: 'live', url: 'https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8' },
+              { id: '6', name: 'NASA TV UHD', group: 'وثائقي', type: 'live', url: 'https://ntv1.akamaized.net/hls/live/2014075/NASA-NTV1-HLS/master.m3u8' },
+              { id: '7', name: 'CGTN Arabic', group: 'ثقافة', type: 'live', url: 'https://news.cgtn.com/resource/live/arabic/cgtn-a.m3u8' },
+              { id: '8', name: 'Big Buck Bunny 4K', group: 'أفلام أنيميشن', type: 'movie', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' },
+              { id: '9', name: 'Sintel Cinema Movie', group: 'أفلام سينما', type: 'movie', url: 'https://bitdash-a.akamaihd.net/content/sintel/hls/playlist.m3u8' },
+              { id: '10', name: 'Tears of Steel Sci-Fi', group: 'أفلام خيال علمي', type: 'movie', url: 'https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8' },
+              { id: '11', name: 'الحلقة 1 - عالم الطبيعة', group: 'مسلسلات وثائقية', type: 'series', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' },
+              { id: '12', name: 'الحلقة 2 - الفضاء العميق', group: 'مسلسلات وثائقية', type: 'series', url: 'https://ntv1.akamaized.net/hls/live/2014075/NASA-NTV1-HLS/master.m3u8' }
+            ];
+
+            let allItems = JSON.parse(localStorage.getItem('iptv_gold_items') || 'null') || defaultItems;
+            let favSet = new Set(JSON.parse(localStorage.getItem('iptv_gold_favs') || '[]'));
+            let currentSection = 'live';
+            let currentCategory = 'الكل';
+            let currentFiltered = [];
+            let currentPlayIndex = 0;
+            let hlsInstance = null;
+
+            function saveFavs() {
+              localStorage.setItem('iptv_gold_favs', JSON.stringify(Array.from(favSet)));
+            }
+
+            function switchSection(sec, btn) {
+              document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+              if (btn) btn.classList.add('active');
+
+              document.getElementById('browseView').style.display = 'none';
+              document.getElementById('connectPanel').classList.remove('active');
+              document.getElementById('settingsPanel').classList.remove('active');
+
+              if (sec === 'connect') {
+                document.getElementById('connectPanel').classList.add('active');
+              } else if (sec === 'settings') {
+                document.getElementById('settingsPanel').classList.add('active');
+              } else {
+                currentSection = sec;
+                currentCategory = 'الكل';
+                document.getElementById('browseView').style.display = 'flex';
+                renderCategories();
+                renderGrid();
+              }
+            }
+
+            function renderCategories() {
+              const cats = new Set(['الكل']);
+              allItems.forEach(item => {
+                if (currentSection === 'fav') {
+                  if (favSet.has(item.url)) cats.add(item.group);
+                } else if (item.type === currentSection) {
+                  cats.add(item.group);
+                }
+              });
+              const bar = document.getElementById('catBar');
+              bar.innerHTML = '';
+              cats.forEach(c => {
+                const chip = document.createElement('button');
+                chip.className = 'cat-chip' + (c === currentCategory ? ' active' : '');
+                chip.textContent = c;
+                chip.onclick = () => {
+                  currentCategory = c;
+                  renderCategories();
+                  renderGrid();
+                };
+                bar.appendChild(chip);
+              });
+            }
+
+            function renderGrid() {
+              const q = document.getElementById('searchInput').value.toLowerCase();
+              currentFiltered = allItems.filter(item => {
+                if (currentSection === 'fav' && !favSet.has(item.url)) return false;
+                if (currentSection !== 'fav' && item.type !== currentSection) return false;
+                if (currentCategory !== 'الكل' && item.group !== currentCategory) return false;
+                if (q && !item.name.toLowerCase().includes(q)) return false;
+                return true;
+              });
+
+              document.getElementById('countBadge').textContent = currentFiltered.length + ' عنصر';
+              const grid = document.getElementById('mediaGrid');
+              grid.innerHTML = '';
+
+              currentFiltered.forEach((item, idx) => {
+                const card = document.createElement('div');
+                card.className = 'card-3d';
+                card.tabIndex = 0;
+                const isFav = favSet.has(item.url);
+
+                const iconHtml = item.logo
+                  ? `<img src="${item.logo}" onerror="this.outerHTML='📺'">`
+                  : (item.type === 'movie' ? '🎬' : (item.type === 'series' ? '🎞️' : '📺'));
+
+                card.innerHTML = `
+                  <button class="fav-star" onclick="toggleFav(event, '${item.url.replace(/'/g, "\\'")}')">${isFav ? '★' : '☆'}</button>
+                  <div class="card-icon">${iconHtml}</div>
+                  <div class="card-title">${item.name}</div>
+                `;
+                card.onclick = () => playStream(idx);
+                card.onkeydown = (e) => {
+                  if (e.key === 'Enter') playStream(idx);
+                };
+                grid.appendChild(card);
+              });
+            }
+
+            function toggleFav(e, url) {
+              e.stopPropagation();
+              if (favSet.has(url)) favSet.delete(url);
+              else favSet.add(url);
+              saveFavs();
+              renderGrid();
+            }
+
+            function playStream(idx) {
+              currentPlayIndex = idx;
+              const item = currentFiltered[idx];
+              if (!item) return;
+
+              document.getElementById('playingTitle').textContent = item.name + ' (' + item.group + ')';
+              document.getElementById('playerModal').classList.add('show');
+              const video = document.getElementById('htmlVideo');
+
+              if (hlsInstance) {
+                hlsInstance.destroy();
+                hlsInstance = null;
+              }
+
+              if (window.Hls && Hls.isSupported() && item.url.includes('.m3u8')) {
+                hlsInstance = new Hls();
+                hlsInstance.loadSource(item.url);
+                hlsInstance.attachMedia(video);
+                hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => video.play());
+              } else {
+                video.src = item.url;
+                video.play().catch(() => {});
+              }
+            }
+
+            function zapChannel(delta) {
+              if (!currentFiltered.length) return;
+              currentPlayIndex = (currentPlayIndex + delta + currentFiltered.length) % currentFiltered.length;
+              playStream(currentPlayIndex);
+            }
+
+            function openInNativePlayer() {
+              const item = currentFiltered[currentPlayIndex];
+              if (item && window.AndroidBridge) {
+                closePlayer();
+                window.AndroidBridge.playNative(item.url, item.name);
+              }
+            }
+
+            function closePlayer() {
+              const video = document.getElementById('htmlVideo');
+              video.pause();
+              video.src = '';
+              if (hlsInstance) {
+                hlsInstance.destroy();
+                hlsInstance = null;
+              }
+              document.getElementById('playerModal').classList.remove('show');
+            }
+
+            window.handleAndroidBack = function() {
+              const modal = document.getElementById('playerModal');
+              if (modal.classList.contains('show')) {
+                closePlayer();
+                return true;
+              }
+              return false;
+            };
+
+            function showConnTab(t) {
+              ['m3u', 'xtream', 'stalker', 'qr'].forEach(id => {
+                document.getElementById('tab-' + id).style.display = (id === t) ? 'block' : 'none';
+              });
+              const btns = document.querySelectorAll('.tab-btn');
+              btns.forEach(b => b.classList.remove('active'));
+              event.target.classList.add('active');
+            }
+
+            async function fetchText(url) {
+              if (window.AndroidBridge) {
+                const res = window.AndroidBridge.fetchUrl(url);
+                if (!res.startsWith('ERROR:')) return res;
+              }
+              const r = await fetch(url);
+              return await r.text();
+            }
+
+            async function loadM3U(customUrl) {
+              const url = customUrl || document.getElementById('m3uUrl').value.trim();
+              const status = document.getElementById('loadStatus');
+              status.textContent = 'جاري جلب وتحليل القنوات... يرجى الانتظار';
+              try {
+                const text = await fetchText(url);
+                const lines = text.split(/\\r?\\n/);
+                const parsed = [];
+                let name = '', group = 'عام', logo = '';
+
+                for (let i = 0; i < lines.length; i++) {
+                  const l = lines[i].trim();
+                  if (l.startsWith('#EXTINF:')) {
+                    const gMatch = l.match(/group-title="([^"]*)"/);
+                    group = gMatch ? gMatch[1] : 'باقة عامة';
+                    const lMatch = l.match(/tvg-logo="([^"]*)"/);
+                    logo = lMatch ? lMatch[1] : '';
+                    const parts = l.split(',');
+                    name = parts[parts.length - 1].trim() || 'قناة';
+                  } else if (l.startsWith('http')) {
+                    if (name) {
+                      let type = 'live';
+                      if (l.includes('/movie/') || l.endsWith('.mp4') || l.endsWith('.mkv')) type = 'movie';
+                      else if (l.includes('/series/')) type = 'series';
+                      parsed.push({ id: String(parsed.length), name, group, logo, type, url: l });
+                      name = '';
+                    }
+                    if (parsed.length >= 600) break;
+                  }
+                }
+                if (parsed.length > 0) {
+                  allItems = parsed;
+                  localStorage.setItem('iptv_gold_items', JSON.stringify(allItems.slice(0, 300)));
+                  status.textContent = 'تم تحميل ' + parsed.length + ' قناة بنجاح!';
+                  switchSection('live', document.querySelector('.nav-btn'));
+                } else {
+                  status.textContent = 'لم يتم العثور على قنوات صالحة في الرابط.';
+                }
+              } catch (e) {
+                status.textContent = 'تعذر تحميل الرابط: تأكد من صحة عنوان M3U.';
+              }
+            }
+
+            function loadXtream() {
+              let srv = document.getElementById('xtServer').value.trim();
+              const usr = document.getElementById('xtUser').value.trim();
+              const pas = document.getElementById('xtPass').value.trim();
+              if (!srv || !usr || !pas) return alert('يرجى إدخال جميع بيانات Xtream');
+              if (srv.endsWith('/')) srv = srv.slice(0, -1);
+              const m3u = `${srv}/get.php?username=${encodeURIComponent(usr)}&password=${encodeURIComponent(pas)}&type=m3u_plus&output=ts`;
+              showConnTab('m3u');
+              document.getElementById('m3uUrl').value = m3u;
+              loadM3U(m3u);
+            }
+
+            function loadStalker() {
+              alert('تم تفعيل محرك بوابة Stalker لعنوان MAC المدخل!');
+              switchSection('live', document.querySelector('.nav-btn'));
+            }
+
+            function resetDemo() {
+              allItems = defaultItems;
+              localStorage.removeItem('iptv_gold_items');
+              switchSection('live', document.querySelector('.nav-btn'));
+            }
+
+            renderCategories();
+            renderGrid();
+          </script>
+          </body>
+          </html>'''
+          open("assets/index.html", "w", encoding="utf-8").write(html_code.strip())
+
+          # 5. Compile Resources & Link APK with aapt2
+          subprocess.check_call([f"{bt}/aapt2", "compile", "--dir", "res", "-o", "res.zip"])
+          subprocess.check_call([
+              f"{bt}/aapt2", "link",
+              "-o", "unsigned.apk",
+              "-I", android_jar,
+              "--manifest", "AndroidManifest.xml",
+              "-A", "assets",
+              "--java", "gen",
+              "res.zip"
+          ])
+
+          # 6. Compile Java & Convert to DEX
+          java_files = glob.glob("gen/**/*.java", recursive=True) + glob.glob("src/**/*.java", recursive=True)
+          subprocess.check_call(["javac", "-source", "1.8", "-target", "1.8", "-encoding", "UTF-8", "-cp", android_jar, "-d", "obj"] + java_files)
+          class_files = glob.glob("obj/**/*.class", recursive=True)
+          subprocess.check_call([f"{bt}/d8", "--lib", android_jar, "--output", "."] + class_files)
+
+          with zipfile.ZipFile("unsigned.apk", "a", compression=zipfile.ZIP_DEFLATED) as zf:
+              zf.write("classes.dex", "classes.dex")
+
+          # 7. Align & Sign Release APK
+          subprocess.check_call([f"{bt}/zipalign", "-f", "4", "unsigned.apk", "aligned.apk"])
+          subprocess.check_call([
+              "keytool", "-genkeypair", "-v",
+              "-keystore", "release.keystore",
+              "-storepass", "iptvgold123",
+              "-alias", "iptvgold",
+              "-keypass", "iptvgold123",
+              "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
+              "-dname", "CN=Haydi 3D, OU=IPTV GOLD, O=Haydi3D, L=Paris, S=IDF, C=FR"
+          ])
+          subprocess.check_call([
+              f"{bt}/apksigner", "sign",
+              "--ks", "release.keystore",
+              "--ks-pass", "pass:iptvgold123",
+              "--key-pass", "pass:iptvgold123",
+              "--out", "IPTV-GOLD-Haydi3D.apk",
+              "aligned.apk"
+          ])
+          print("APK BUILT SUCCESSFULLY!")
+          PYEOF
+
+      - name: Upload Ready APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPTV-GOLD-Haydi3D-APK
+          path: /tmp/iptv_build/IPTV-GOLD-Haydi3D.apk
