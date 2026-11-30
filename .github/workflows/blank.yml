@@ -574,16 +574,147 @@ jobs:
               }
               .nav-btn { flex: 1; justify-content: center; padding: 10px 6px; font-size: 12px; white-space: nowrap; }
             }
+
+          /* B-ALIN 3D clean interface refresh */
+          body {
+            background: linear-gradient(135deg, #070b14 0%, #0a1020 55%, #080a12 100%) !important;
+            color: #f4f5f8;
+          }
+          .topbar {
+            min-height: 76px;
+            padding: 12px 24px;
+            background: #0b1020;
+            border-bottom: 1px solid rgba(212,175,55,.28);
+            box-shadow: 0 8px 24px rgba(0,0,0,.28);
+          }
+          .logo-3d {
+            width: 48px; height: 48px;
+            border-radius: 14px;
+            background: linear-gradient(145deg,#ffe7a0,#d4af37 58%,#806018);
+            color: #111827;
+            font-size: 25px;
+            font-style: italic;
+            box-shadow: 0 5px 18px rgba(212,175,55,.2);
+            transform: none;
+          }
+          .brand-text h1 { color: #f3d77c; font-size: 19px; letter-spacing: 2.5px; }
+          .brand-text span { color: #9ca8bd; letter-spacing: 2px; }
+          .search-box input {
+            background: #121a2b;
+            border: 1px solid #29364d;
+            border-radius: 12px;
+            padding: 11px 15px;
+          }
+          .search-box input:focus { border-color: #d4af37; box-shadow: 0 0 0 3px rgba(212,175,55,.1); }
+          .workspace { gap: 14px; padding: 14px; }
+          .sidebar {
+            width: 190px;
+            flex: 0 0 190px;
+            padding: 12px 9px;
+            gap: 8px;
+            background: #0d1423;
+            border: 1px solid #1d2a40;
+            border-radius: 18px;
+          }
+          .nav-btn {
+            min-height: 48px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            color: #c3ccda;
+            background: transparent;
+            border: 1px solid transparent;
+            font-size: 13px;
+            text-align: right;
+          }
+          .nav-btn:hover, .nav-btn:focus, .nav-btn.active {
+            color: #f7df9a;
+            background: linear-gradient(100deg,rgba(212,175,55,.18),rgba(42,68,110,.2));
+            border: 1px solid rgba(212,175,55,.45);
+            box-shadow: inset -3px 0 #d4af37;
+            transform: none;
+          }
+          .nav-icon {
+            width: 28px; height: 28px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: 0 0 28px;
+            border-radius: 9px;
+            color: #e4c66d;
+            background: #172238;
+            font-size: 16px;
+          }
+          .nav-btn.active .nav-icon { color: #101522; background: #e4c66d; }
+          .content-area {
+            min-width: 0;
+            background: rgba(12,18,31,.78);
+            border: 1px solid #1d2a40;
+            border-radius: 18px;
+          }
+          .cat-bar {
+            background: transparent;
+            border-bottom: 1px solid #1d2a40;
+            padding: 14px 18px;
+          }
+          .cat-chip { background: #121d30; border-color: #27364d; border-radius: 10px; }
+          .cat-chip.active, .cat-chip:focus { background: #d4af37; color: #111827; }
+          .grid {
+            padding: 20px;
+            grid-template-columns: repeat(auto-fill,minmax(145px,1fr));
+            gap: 14px;
+          }
+          .card-3d {
+            height: 142px;
+            background: linear-gradient(145deg,#17243a,#101827 72%);
+            border: 1px solid #2a3a54;
+            border-radius: 15px;
+            box-shadow: 0 7px 18px rgba(0,0,0,.18);
+          }
+          .card-3d:hover, .card-3d:focus {
+            transform: translateY(-3px);
+            border: 1px solid #d4af37;
+            box-shadow: 0 10px 24px rgba(0,0,0,.3);
+          }
+          .card-icon { color: #e4c66d; }
+          .card-title { background: rgba(7,12,22,.94); border-top-color: #263750; }
+          .card-3d:focus .card-title, .card-3d:hover .card-title { background: #d4af37; color: #111827; }
+          .panel { padding: 22px; }
+          .box-gold {
+            background: #101a2b;
+            border: 1px solid #34445f;
+            border-radius: 16px;
+            box-shadow: 0 14px 35px rgba(0,0,0,.22);
+          }
+          .inp { background: #0b1322; border-color: #2b3a52; }
+          .btn-gold { background: linear-gradient(100deg,#f2d77d,#c49a2e); border-radius: 11px; }
+          @media (max-width: 680px) {
+            .topbar { padding: 10px 12px; gap: 8px; }
+            .brand-text h1 { font-size: 15px; }
+            .brand-text span { font-size: 8px; }
+            .search-box { margin: 0 5px; }
+            .workspace { padding: 8px; gap: 8px; }
+            .sidebar {
+              width: 100%;
+              flex: 0 0 auto;
+              border-radius: 14px;
+              background: #0d1423;
+              border: 1px solid #1d2a40;
+            }
+            .nav-btn { min-width: max-content; flex: 0 0 auto; gap: 5px; font-size: 11px; }
+            .nav-icon { width: 24px; height: 24px; flex-basis: 24px; font-size: 14px; }
+            .content-area { border-radius: 14px; }
+            .grid { padding: 12px; grid-template-columns: repeat(auto-fill,minmax(112px,1fr)); gap: 10px; }
+          }
           </style>
           </head>
           <body>
 
           <div class="topbar">
             <div class="brand">
-              <div class="logo-3d">3D</div>
+              <div class="logo-3d">B</div>
               <div class="brand-text">
-                <h1>IPTV GOLD</h1>
-                <span>HAYDI 3D EDITION</span>
+                <h1>B-ALIN 3D</h1>
+                <span>IPTV • PREMIUM PLAYER</span>
               </div>
             </div>
             <div class="search-box">
@@ -594,12 +725,12 @@ jobs:
 
           <div class="workspace">
             <div class="sidebar">
-              <button class="nav-btn active" tabindex="0" onclick="switchSection('live', this)">📺 التلفزيون المباشر</button>
-              <button class="nav-btn" tabindex="0" onclick="switchSection('movie', this)">🎬 الأفلام (VOD)</button>
-              <button class="nav-btn" tabindex="0" onclick="switchSection('series', this)">🎞️ المسلسلات</button>
-              <button class="nav-btn" tabindex="0" onclick="switchSection('fav', this)">⭐ المفضلة</button>
-              <button class="nav-btn" tabindex="0" onclick="switchSection('connect', this)">🔗 إضافة اشتراك / QR</button>
-              <button class="nav-btn" tabindex="0" onclick="switchSection('settings', this)">⚙️ الإعدادات والحساب</button>
+              <button class="nav-btn active" tabindex="0" onclick="switchSection('live', this)"><span class="nav-icon">▣</span><span>TV Live</span></button>
+              <button class="nav-btn" tabindex="0" onclick="switchSection('movie', this)"><span class="nav-icon">▶</span><span>Films</span></button>
+              <button class="nav-btn" tabindex="0" onclick="switchSection('series', this)"><span class="nav-icon">▤</span><span>Séries</span></button>
+              <button class="nav-btn" tabindex="0" onclick="switchSection('fav', this)"><span class="nav-icon">★</span><span>Favoris</span></button>
+              <button class="nav-btn" tabindex="0" onclick="switchSection('connect', this)"><span class="nav-icon">＋</span><span>Ajouter Playlist</span></button>
+              <button class="nav-btn" tabindex="0" onclick="switchSection('settings', this)"><span class="nav-icon">⚙</span><span>Paramètres</span></button>
             </div>
 
             <div class="content-area">
