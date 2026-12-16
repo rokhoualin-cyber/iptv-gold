@@ -11,7 +11,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Build Native Android APK (Haydi 3D)
+      - name: Build Native Android APK (IPTV GOLD)
         run: |
           python3 - << 'PYEOF'
           import os, subprocess, glob, zipfile, zlib, struct
@@ -890,12 +890,14 @@ jobs:
                     logo = lMatch ? lMatch[1] : '';
                     const parts = l.split(',');
                     name = parts[parts.length - 1].trim() || 'قناة';
-                  } else if (l.startsWith('http')) {
+                  } else if (l && !l.startsWith('#')) {
+                    let streamUrl = l;
+                    try { streamUrl = new URL(l, url).href; } catch (_) {}
                     if (name) {
                       let type = 'live';
                       if (l.includes('/movie/') || l.endsWith('.mp4') || l.endsWith('.mkv')) type = 'movie';
                       else if (l.includes('/series/')) type = 'series';
-                      parsed.push({ id: String(parsed.length), name, group, logo, type, url: l });
+                      parsed.push({ id: String(parsed.length), name, group, logo, type, url: streamUrl });
                       name = '';
                     }
                     if (parsed.length >= 600) break;
@@ -927,8 +929,13 @@ jobs:
             }
 
             function loadStalker() {
-              alert('تم تفعيل محرك بوابة Stalker لعنوان MAC المدخل!');
-              switchSection('live', document.querySelector('.nav-btn'));
+              const portal = document.getElementById('stPortal').value.trim();
+              const mac = document.getElementById('stMac').value.trim();
+              if (!portal || !mac) {
+                alert('يرجى إدخال رابط البوابة وعنوان MAC.');
+                return;
+              }
+              alert('اتصال Stalker الحقيقي غير مفعّل في هذه النسخة. لم يتم حفظ البوابة أو عرض قنوات وهمية.');
             }
 
             function resetDemo() {
@@ -965,23 +972,25 @@ jobs:
           with zipfile.ZipFile("unsigned.apk", "a", compression=zipfile.ZIP_DEFLATED) as zf:
               zf.write("classes.dex", "classes.dex")
 
-          # 7. Align & Sign Release APK
+          # 7. Align & Sign Release APK with a per-build random password.
+          # The workflow never stores a reusable signing password in source control.
+          signing_password = os.urandom(24).hex()
           subprocess.check_call([f"{bt}/zipalign", "-f", "4", "unsigned.apk", "aligned.apk"])
           subprocess.check_call([
               "keytool", "-genkeypair", "-v",
               "-keystore", "release.keystore",
-              "-storepass", "iptvgold123",
+              "-storepass", signing_password,
               "-alias", "iptvgold",
-              "-keypass", "iptvgold123",
+              "-keypass", signing_password,
               "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
               "-dname", "CN=Haydi 3D, OU=IPTV GOLD, O=Haydi3D, L=Paris, S=IDF, C=FR"
           ])
           subprocess.check_call([
               f"{bt}/apksigner", "sign",
               "--ks", "release.keystore",
-              "--ks-pass", "pass:iptvgold123",
-              "--key-pass", "pass:iptvgold123",
-              "--out", "IPTV-GOLD-Haydi3D.apk",
+              "--ks-pass", "pass:" + signing_password,
+              "--key-pass", "pass:" + signing_password,
+              "--out", "IPTV-GOLD.apk",
               "aligned.apk"
           ])
           print("APK BUILT SUCCESSFULLY!")
@@ -990,5 +999,5 @@ jobs:
       - name: Upload Ready APK
         uses: actions/upload-artifact@v4
         with:
-          name: IPTV-GOLD-Haydi3D-APK
-          path: /tmp/iptv_build/IPTV-GOLD-Haydi3D.apk
+          name: IPTV-GOLD-APK
+          path: /tmp/iptv_build/IPTV-GOLD.apk
