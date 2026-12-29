@@ -126,6 +126,8 @@ jobs:
           import java.io.InputStreamReader;
           import java.net.HttpURLConnection;
           import java.net.URL;
+          import java.util.*;
+          import java.net.URLEncoder;
 
           public class MainActivity extends Activity {
               private WebView webView;
@@ -219,6 +221,79 @@ jobs:
                           }
                           reader.close();
                           return sb.toString();
+                      } catch (Exception e) {
+                          return "ERROR:" + e.getMessage();
+                      }
+                  }
+
+                  private final Map cookieJar = new LinkedHashMap();
+
+                  private synchronized void absorbCookies(HttpURLConnection conn) {
+                      Map fields = conn.getHeaderFields();
+                      if (fields == null) return;
+                      for (Object entryObj : fields.entrySet()) {
+                          Map.Entry entry = (Map.Entry) entryObj;
+                          if (entry.getKey() == null || !String.valueOf(entry.getKey()).equalsIgnoreCase("Set-Cookie")) continue;
+                          List values = (List) entry.getValue();
+                          if (values == null) continue;
+                          for (Object vObj : values) {
+                              String v = String.valueOf(vObj);
+                              int semi = v.indexOf(';');
+                              String pair = semi > 0 ? v.substring(0, semi).trim() : v.trim();
+                              int eq = pair.indexOf('=');
+                              if (eq > 0) cookieJar.put(pair.substring(0, eq), pair.substring(eq + 1));
+                          }
+                      }
+                  }
+
+                  private synchronized String cookieHeader() {
+                      StringBuilder sb = new StringBuilder();
+                      for (Object keyObj : cookieJar.keySet()) {
+                          String key = String.valueOf(keyObj);
+                          if (sb.length() > 0) sb.append("; ");
+                          sb.append(key).append("=").append(cookieJar.get(key));
+                      }
+                      return sb.toString();
+                  }
+
+                  @JavascriptInterface
+                  public String httpGet(String urlStr, String headers) {
+                      try {
+                          URL url = new URL(urlStr);
+                          HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                          conn.setConnectTimeout(20000);
+                          conn.setReadTimeout(30000);
+                          conn.setRequestProperty("User-Agent", "IPTV-GOLD-Haydi3D/1.0");
+                          if (headers != null && headers.length() > 0) {
+                              String[] lines = headers.split(String.valueOf((char) 10));
+                              for (int i = 0; i < lines.length; i++) {
+                                  String line = lines[i].trim();
+                                  int idx = line.indexOf(':');
+                                  if (idx > 0) conn.setRequestProperty(line.substring(0, idx).trim(), line.substring(idx + 1).trim());
+                              }
+                          }
+                          String jar = cookieHeader();
+                          if (jar.length() > 0) {
+                              String existing = conn.getRequestProperty("Cookie");
+                              conn.setRequestProperty("Cookie", existing == null || existing.length() == 0 ? jar : existing + "; " + jar);
+                          }
+                          int code = conn.getResponseCode();
+                          absorbCookies(conn);
+                          java.io.InputStream stream = code >= 200 && code < 400 ? conn.getInputStream() : conn.getErrorStream();
+                          if (stream == null) return "ERROR:HTTP " + code;
+                          BufferedReader reader = new BufferedReader(new InputStreamReader(stream, "UTF-8"));
+                          StringBuilder sb = new StringBuilder();
+                          String line;
+                          int count = 0;
+                          while ((line = reader.readLine()) != null && count < 40000) {
+                              sb.append(line).append(String.valueOf((char) 10));
+                              count++;
+                          }
+                          reader.close();
+                          conn.disconnect();
+                          String body = sb.toString();
+                          if (code < 200 || code >= 400) return "ERROR:HTTP " + code + " " + body;
+                          return body;
                       } catch (Exception e) {
                           return "ERROR:" + e.getMessage();
                       }
@@ -918,10 +993,21 @@ jobs:
                 <div class="box-gold">
                   <h2 style="color:var(--gold);margin-bottom:14px;">إدارة القوائم والاتصال السريع</h2>
                   <div class="tabs">
-                    <button class="tab-btn active" onclick="showConnTab('m3u')">قائمة M3U</button>
-                    <button class="tab-btn" onclick="showConnTab('xtream')">Xtream Codes</button>
-                    <button class="tab-btn" onclick="showConnTab('stalker')">Stalker Portal</button>
-                    <button class="tab-btn" onclick="showConnTab('qr')">رمز QR</button>
+                    <button class="tab-btn active" data-tab="m3u" onclick="showConnTab('m3u', event)">قائمة M3U</button>
+                    <button class="tab-btn" data-tab="xtream" onclick="showConnTab('xtream', event)">Xtream Codes</button>
+                    <button class="tab-btn" data-tab="stalker" onclick="showConnTab('stalker', event)">Stalker Portal</button>
+                    <button class="tab-btn" data-tab="qr" onclick="showConnTab('qr', event)">رمز QR</button>
+                  </div>
+
+                  <div id="smartBox" style="margin:0 0 16px;padding:14px;border:1px solid rgba(217,185,106,.5);border-radius:14px;background:rgba(217,185,106,.06);">
+                    <h3 style="color:var(--gold);margin:0 0 6px;font-size:15px;">قراءة أي اشتراك تلقائياً</h3>
+                    <p style="margin:0 0 8px;color:#cfc6b4;font-size:12.5px;line-height:1.6;">الصق أي رابط أو رسالة من المزوّد: M3U/M3U8، Xtream (get.php، player_api.php، xtream://)، Stalker مع MAC، JSON أو محتوى QR. سيتم التعرف على النوع وملء الحقول تلقائياً.</p>
+                    <textarea id="smartInput" class="inp" rows="3" style="margin-bottom:8px;" placeholder="مثال: http://host:8080/get.php?username=...&amp;password=... أو رسالة الاشتراك كاملة"></textarea>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                      <button class="btn-gold" type="button" style="flex:1;" onclick="applySmartSubscription(true)">تحليل وملء الحقول</button>
+                      <button class="btn-gold" type="button" style="flex:1;background:#2a2114;color:var(--gold-light);" onclick="pasteSmartSubscription()">لصق من الحافظة</button>
+                    </div>
+                    <p id="smartStatus" style="margin:8px 0 0;min-height:1.2em;color:var(--gold-light);font-size:12.5px;"></p>
                   </div>
 
                   <div id="tab-m3u">
@@ -944,8 +1030,10 @@ jobs:
                   </div>
 
                   <div id="tab-qr" style="display:none;text-align:center;">
-                    <img src="https://api.qrserver.com/v1/create-qr-code/?size=170x170&data=https://iptv-org.github.io/iptv/index.m3u" style="background:#fff;padding:10px;border-radius:12px;margin-bottom:12px;">
-                    <p style="color:#ccc;line-height:1.6;">امسح رمز الـ QR بواسطة كاميرا الهاتف لمشاركة روابط قوائم التشغيل الطويلة مباشرة مع شاشة التلفزيون.</p>
+                    <img id="shareQrImg" alt="QR" src="" style="background:#fff;padding:10px;border-radius:12px;margin-bottom:12px;width:190px;height:190px;">
+                    <p id="shareQrLabel" style="color:var(--gold-light);font-size:12.5px;line-height:1.6;margin-bottom:8px;">امسح الرمز لمشاركة رابط الاشتراك الحالي مع هاتف آخر، أو الصق محتوى QR في صندوق القراءة التلقائية أعلاه.</p>
+                    <input class="inp" id="shareQrTarget" placeholder="رابط الاشتراك المراد مشاركته (M3U أو Xtream)" oninput="updateShareQr()">
+                    <button class="btn-gold" type="button" onclick="updateShareQr(true)">تحديث رمز QR</button>
                   </div>
                 </div>
               </div>
@@ -979,6 +1067,11 @@ jobs:
             <video id="htmlVideo" controls autoplay playsinline></video>
           </div>
 
+          <script>
+            /* universal-sub-parser */
+var SubParser=(()=>{var v=Object.defineProperty;var D=Object.getOwnPropertyDescriptor;var J=Object.getOwnPropertyNames;var Q=Object.prototype.hasOwnProperty;var Y=(e,t)=>{for(var s in t)v(e,s,{get:t[s],enumerable:!0})},G=(e,t,s,i)=>{if(t&&typeof t=="object"||typeof t=="function")for(let r of J(t))!Q.call(e,r)&&r!==s&&v(e,r,{get:()=>t[r],enumerable:!(i=D(t,r))||i.enumerable});return e};var Z=e=>G(v({},"__esModule",{value:!0}),e);var ce={};Y(ce,{cleanSubCredential:()=>h,cleanSubText:()=>H,normalizeMacAddress:()=>x,parseSubscriptionText:()=>W});var ee=new Set(["xtream","xc","xciptv","xtreamcodes","xtreamcode","xcode"]),te=new Set(["stb","stalker","mag","portal"]),se=new Set(["m3u","m3u8","playlist"]),R=new Set(["get.php","player_api.php","panel_api.php"]),j=/[\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u206F\\uFEFF\\u00A0]/g,re=/(?:https?|xtream|xc|xciptv|xtreamcodes|xtreamcode|xcode|stb|stalker|mag|portal|m3u8|m3u|playlist):\\/\\/[^\\s<>"'`]+/i,O=/^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}|(?:\\d{1,3}\\.){3}\\d{1,3})(?::\\d{1,5})?(?:[/?#]\\S*)?$/i,ne=/(?:^|[^0-9a-f])([0-9a-f]{2})([:\\-]?)([0-9a-f]{2})\\2([0-9a-f]{2})\\2([0-9a-f]{2})\\2([0-9a-f]{2})\\2([0-9a-f]{2})(?=$|[^0-9a-f])/i;function H(e){return String(e!=null?e:"").replace(j," ").replace(/\\r\\n?/g,`
+`).trim()}function h(e){return String(e!=null?e:"").replace(j,"").replace(/[\\r\\n\\t]+/g," ").trim()}function U(e){let t=e.replace(/\\+/g,"%2B");try{return decodeURIComponent(t)}catch{try{return decodeURIComponent(e)}catch{return e}}}function x(e){let t=h(e),s=t.replace(/[^0-9a-fA-F]/g,"").toUpperCase();return s.length===12?s.match(/.{2}/g).join(":"):t.replace(/-/g,":").toUpperCase()}function C(e){let t=h(e).replace(/&amp;/gi,"&");if(t=t.replace(/^[("'<\\[]+/,"").replace(/[)"'>,.;!?]+$/,""),!t)return null;let s="",i=/^([a-z][a-z0-9+.-]*):\\/\\/(.*)$/i.exec(t);if(i){let k=i[1].toLowerCase(),b=i[2];if(ee.has(k))s="xtream",t="http://"+b;else if(te.has(k))s="stalker",t="http://"+b;else if(se.has(k))s=k==="m3u8"?"m3u8":"m3u",t="http://"+b;else if(k==="http"||k==="https")t=k+"://"+b;else return null}else{if(t=t.replace(/^\\/\\//,""),/^[a-z][a-z0-9+.-]*:\\/\\//i.test(t)||!O.test(t))return null;t="http://"+t}let r=/^(https?):\\/\\/([^/?#]*)([^?#]*)(\\?[^#]*)?(#.*)?$/i.exec(t);if(!r)return null;let c=r[1].toLowerCase(),a=r[2]||"",u="",m=a.lastIndexOf("@");if(m>=0&&(u=a.slice(0,m),a=a.slice(m+1)),!a)return null;let o=a.toLowerCase(),f=r[3]||"",n=new URLSearchParams((r[4]||"").replace(/^\\?/,"")),l=a.replace(/:\\d+$/,"").toLowerCase(),w=`${c}://${a}${f}${r[4]||""}`;return n.__hint=s,{scheme:c,userinfo:u,host:a,path:f,query:n,full:w}}function ie(e){return(e.query.__hint||"").toLowerCase()}function z(e,t){let s=new Map;e.forEach((i,r)=>{let c=r.toLowerCase();s.has(c)||s.set(c,i)});for(let i of t){let r=s.get(i);if(r!==void 0&&r.trim()!=="")return h(r)}return""}function ae(e){return e.split("/").filter(t=>t.length>0).map(U)}function A(e,t){let s=t.length?"/"+t.map(encodeURIComponent).join("/"):"";return`${e.scheme}://${e.host}${s}`}function I(e,t){let s=ie(e),i=ae(e.path),r=e.path.split("/").filter(p=>p.length>0),c=(i[i.length-1]||"").toLowerCase(),a="/"+i.join("/"),u=e.query,m=z(u,["username","user","login"]),o=z(u,["password","pass","pwd"]),f="",n="";if(e.userinfo){let p=e.userinfo.indexOf(":");f=h(U(p>=0?e.userinfo.slice(0,p):e.userinfo)),n=p>=0?h(U(e.userinfo.slice(p+1))):""}let d=-1;for(let p=0;p<r.length;p++){let S=i[p].toLowerCase();if(S==="live"||S==="movie"||S==="series"){r.length>p+2&&i[p+1]&&i[p+2]&&(d=p);break}}let l=d>=0?h(i[d+1]):"",g=d>=0?h(i[d+2]):"",w=R.has(c),k=s==="stalker"||/\\/stalker_portal(?:\\/|$)/i.test(a)||/\\/portal\\.php$/i.test(a)||/\\/server\\/load\\.php$/i.test(a)||/^\\/c\\/?$/i.test(e.path)&&!m&&!o&&!f;if(!k&&(f||m&&o||m&&c==="get.php"||o&&c==="get.php"||l)){let p,S="",P="";return f?(S=f,P=n,p=c.endsWith(".php")?r.slice(0,-1):r):m||o?(S=m,P=o,p=c.endsWith(".php")?r.slice(0,-1):r):(S=l,P=g,p=r.slice(0,d)),y("xtream",A(e,p),S,P,"","",e.host,e.full,t)}if(k){let p=e.full.split("#")[0].split("?")[0].replace(/\\/+$/,"");return y("stalker",p,"","",E(t),"",e.host,e.full,t)}if(s==="xtream"||w){let p=w?r.slice(0,-1):r,S=F(t);return y("xtream",A(e,p),S.username,S.password,"","",e.host,e.full,t)}let b=s==="m3u8"||/\\.m3u8$/i.test(c)?"m3u8":/\\.m3u$/i.test(c)||s==="m3u"?"m3u":"";if(b)return y(b,e.full,"","","",e.full,e.host,e.full,t);let L=z(u,["type","output","format"]).toLowerCase(),K=/(^|_)(m3u8?|m3u_plus)($|_)/.test(L)||L==="m3u8"||L==="m3u",N=c.endsWith(".php")&&!R.has(c),X=/\\/(?:getlist|playlist|playlists|list|lists|download|x)/i.test(a),q=new Set;u.forEach((p,S)=>q.add(S.toLowerCase()));let V=["token","api_key","apikey","key","code","hash","auth"].some(p=>q.has(p));if(K)return y("m3u",e.full,"","","",e.full,e.host,e.full,t);let _=F(t);if(_.username&&_.password){let p=c.endsWith(".php")?r.slice(0,-1):r;return y("xtream",A(e,p),_.username,_.password,"","",e.host,e.full,t)}return c==="getlist"||N||X||V&&(e.path.length>1||e.query.toString().length>0)&&!["index.php",""].includes(c)?y("m3u",e.full,"","","",e.full,e.host,e.full,t):y("unknown",e.full,"","","","",e.host,e.full,t)}function E(e){let t=/(?:mac(?:\\s*address)?|mac_address|adresse\\s*mac|sn)\\s*[:=]\\s*([0-9a-f:\\- ]{12,23})/i.exec(e);if(t){let i=x(t[1]);if(/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(i))return i}let s=ne.exec(e);if(s){let i=x(s[0].replace(/^[^0-9a-f]/i,""));if(/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(i))return i}return""}function M(e){var c,a,u,m,o,f,n,d;let t=((a=(c=/(?:^|\\n)\\s*(?:host|hôte|server|serveur|url|link|lien|address|adresse|السيرفر|السرفر|الرابط|الخادم|العنوان)\\s*[:=]\\s*(\\S+)/i.exec(e))==null?void 0:c[1])==null?void 0:a.trim())||"",s=((m=(u=/(?:^|\\n)\\s*(?:username|user\\s*name|user|login|identifiant|utilisateur|المستخدم|اسم\\s*المستخدم|اليوزر|اليوزرنيم|المستعمل)\\s*[:=]\\s*(\\S+)/i.exec(e))==null?void 0:u[1])==null?void 0:m.trim())||"",i=((f=(o=/(?:^|\\n)\\s*(?:password|pass|pwd|mot\\s*de\\s*passe?|كلمة\\s*(?:ال)?(?:مرور|السر|السر)|الباسورد|باسورد|كلمة\\s*المرور)\\s*[:=]\\s*(\\S+)/i.exec(e))==null?void 0:o[1])==null?void 0:f.trim())||"",r=((d=(n=/(?:^|\\n)\\s*(?:name|nom|label|title|titre|الاسم|اسم)\\s*[:=]\\s*(.+)/i.exec(e))==null?void 0:n[1])==null?void 0:d.trim())||"";return{host:t,username:h(s),password:h(i),name:r}}function F(e){let t=M(e);return{username:h(t.username),password:h(t.password)}}function y(e,t,s,i,r,c,a,u,m){let o=M(m);return{type:e,name:h(o.name),server:t,username:h(s),password:h(i),mac:r||"",playlistUrl:c,host:oe(a),rawUrl:u}}function oe(e){return e.replace(/^[^@]*@/,"").replace(/:\\d+$/,"").toLowerCase()}function T(e,t=0){if(!e||typeof e!="object"||t>2)return null;let s=new Map;for(let[l,g]of Object.entries(e))s.set(l.toLowerCase().replace(/[\\s_-]/g,""),g);let i=l=>{for(let g of l){let w=s.get(g.toLowerCase().replace(/[\\s_-]/g,""));if(typeof w=="string"&&w.trim())return h(w);if(typeof w=="number")return String(w)}return""};for(let l of["subscription","data","payload","abonnement"]){let g=s.get(l);if(g&&typeof g=="object"&&!Array.isArray(g)){let w=T(g,t+1);if(w)return w}}let r=i(["type","protocol","kind","format","sourceType","source_type"]).toLowerCase(),c=i(["url","link","m3uUrl","m3u_url","playlistUrl","playlist_url","playlist","m3u","m3u8"]),a=i(["serverUrl","server_url","server","host","address","portal","portalUrl","portal_url","baseUrl","base_url","dns","url"]),u=i(["username","user","login","userName","user_name"]),m=i(["password","pass","pwd"]),o=i(["mac","macAddress","mac_address","macAddr","mac_addr","sn"]),f=i(["name","label","title","nom"]),n=null,d=c||a;if(r==="stalker"||r==="mag"||r==="portal"||r==="stb"||!r&&o&&!u){let l=a||c;l&&!/^[a-z][a-z0-9+.-]*:\\/\\//i.test(l)&&(l="http://"+l),l=l.replace(/&amp;/gi,"&").split("#")[0].split("?")[0].replace(/\\/+$/,""),n=y("stalker",l,"","",o?x(o):"","","",l,"")}else if(d){let l=W(d,!1);if(l)n={...l},r==="xtream"||r==="xc"||r==="xciptv"||r==="xtreamcodes"?(n.type="xtream",a&&n.type==="xtream"&&(n.server=$(a))):r==="m3u8"?(n.type="m3u8",n.server=c||n.server,n.playlistUrl=n.server):r==="m3u"?(n.type="m3u",n.server=c||n.server,n.playlistUrl=n.server):u&&m&&n.type!=="xtream"&&n.type!=="stalker"&&(n.type="xtream",n.server=$(a||n.server),n.playlistUrl="");else if(a){let g=/^[a-z][a-z0-9+.-]*:\\/\\//i.test(a)?a:"http://"+a;u&&m?n=y("xtream",$(g),u,m,"","","",g,""):o&&(n=y("stalker",g.replace(/\\/+$/,""),"","",x(o),"","",g,""))}}else if(a&&u&&m){let l=/^[a-z][a-z0-9+.-]*:\\/\\//i.test(a)?a:"http://"+a;n=y("xtream",$(l),u,m,"","","",l,"")}else if(a&&o){let l=/^[a-z][a-z0-9+.-]*:\\/\\//i.test(a)?a:"http://"+a;n=y("stalker",l.replace(/\\/+$/,""),"","",x(o),"","",l,"")}return n?(u&&n.type==="xtream"&&(n.username=u),m&&n.type==="xtream"&&(n.password=m),o&&n.type==="stalker"&&/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(x(o))&&(n.mac=x(o)),f&&(n.name=f),n):null}function $(e){let t=h(e).replace(/&amp;/gi,"&"),s=/^[a-z][a-z0-9+.-]*:\\/\\//i.test(t)?t:"http://"+t,i=/^(https?):\\/\\/([^/?#]+)([^?#]*)/i.exec(s);if(!i)return s.replace(/\\/+$/,"");let r=i[3].split("/").filter(Boolean);return r.length&&R.has(r[r.length-1].toLowerCase())&&r.pop(),`${i[1].toLowerCase()}://${i[2]}${r.length?"/"+r.join("/"):""}`}function B(e){let t=e.trim();if(!t.startsWith("{")&&!t.startsWith("["))return null;try{let s=JSON.parse(t);if(Array.isArray(s)){for(let i of s)if(i&&typeof i=="object"){let r=T(i);if(r)return r}return null}if(s&&typeof s=="object")return T(s)}catch{return null}return null}function le(e){let t=/^([a-z][a-z0-9+.-]*):\\/\\/[^?#]*\\?([^#]+)$/i.exec(e.trim());if(!t)return null;let s=t[1].toLowerCase();if(s==="http"||s==="https")return null;let i=new URLSearchParams(t[2]);for(let r of["payload","data","subscription","sub","json"]){let c=i.get(r);if(c){let a=U(c),u=B(a);if(u)return u}}return null}function W(e,t=!0){let s=H(e);if(!s||/^#EXTM3U/i.test(s))return null;let i=B(s);if(i)return i;let r=le(s);if(r)return r;let c=re.exec(s.replace(/&amp;/gi,"&"));if(c){let o=c[0].replace(/[)"'>,.;!?]+$/,""),f=C(o);if(f){let n=I(f,s);if(n&&n.type==="unknown"){let d=E(s);if(d)return{...n,type:"stalker",mac:d,server:n.server.replace(/\\/+$/,"")};let l=F(s);if(l.username&&l.password)return{...n,type:"xtream",server:$(n.server),username:l.username,password:l.password}}return n}}let a=s.replace(/&amp;/gi,"&").split(/\\s+/).map(o=>o.replace(/^[("'<\\[]+/,"").replace(/[)"'>,.;!?]+$/,""));for(let o of a)if(!o.includes("://")&&O.test(o)&&/[./]/.test(o)){let f=C(o);if(f)return I(f,s)}if(!t)return null;let u=M(s),m=E(s);if(u.username&&u.password){let o="",f="";if(u.host){let n=u.host.replace(/[)"'>,.;!?]+$/,""),d=/^[a-z][a-z0-9+.-]*:\\/\\//i.test(n)?n:"http://"+n,l=C(d);l&&(o=$(d),f=l.full)}return y("xtream",o,u.username,u.password,"","","",f,s)}if(m){let o="",f="";if(u.host){let n=u.host.replace(/[)"'>,.;!?]+$/,"");o=(/^[a-z][a-z0-9+.-]*:\\/\\//i.test(n)?n:"http://"+n).replace(/\\/+$/,""),f=o}return y("stalker",o,"","",m,"","",f,s)}return null}return Z(ce);})();
+          </script>
           <script>
             // قوائم افتراضية جاهزة للعمل الفوري عند فتح التطبيق
             const defaultItems = [
@@ -1098,10 +1191,23 @@ jobs:
               renderGrid();
             }
 
-            function playStream(idx) {
+            async function playStream(idx) {
               currentPlayIndex = idx;
               const item = currentFiltered[idx];
               if (!item) return;
+
+              let streamUrl = item.url || '';
+              if (item.stalkerCmd) {
+                try {
+                  document.getElementById('playingTitle').textContent = item.name + ' (' + item.group + ')';
+                  document.getElementById('playerModal').classList.add('show');
+                  streamUrl = await resolveStalkerUrl(item);
+                } catch (e) { streamUrl = ''; }
+                if (!streamUrl) {
+                  document.getElementById('playingTitle').textContent = 'تعذر تشغيل القناة: ' + item.name;
+                  return;
+                }
+              }
 
               document.getElementById('playingTitle').textContent = item.name + ' (' + item.group + ')';
               document.getElementById('playerModal').classList.add('show');
@@ -1112,13 +1218,13 @@ jobs:
                 hlsInstance = null;
               }
 
-              if (window.Hls && Hls.isSupported() && item.url.includes('.m3u8')) {
+              if (window.Hls && Hls.isSupported() && streamUrl.includes('.m3u8')) {
                 hlsInstance = new Hls();
-                hlsInstance.loadSource(item.url);
+                hlsInstance.loadSource(streamUrl);
                 hlsInstance.attachMedia(video);
                 hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => video.play());
               } else {
-                video.src = item.url;
+                video.src = streamUrl;
                 video.play().catch(() => {});
               }
             }
@@ -1129,11 +1235,16 @@ jobs:
               playStream(currentPlayIndex);
             }
 
-            function openInNativePlayer() {
+            async function openInNativePlayer() {
               const item = currentFiltered[currentPlayIndex];
               if (item && window.AndroidBridge) {
+                let streamUrl = item.url || '';
+                if (item.stalkerCmd) {
+                  try { streamUrl = await resolveStalkerUrl(item); } catch (e) { streamUrl = ''; }
+                }
+                if (!streamUrl) { alert('تعذر تجهيز رابط القناة.'); return; }
                 closePlayer();
-                window.AndroidBridge.playNative(item.url, item.name);
+                window.AndroidBridge.playNative(streamUrl, item.name);
               }
             }
 
@@ -1157,13 +1268,122 @@ jobs:
               return false;
             };
 
+            let currentShareLink = 'https://iptv-org.github.io/iptv/index.m3u';
+            let stalkerState = null;
+
+            function updateShareQr(showStatus) {
+              const target = document.getElementById('shareQrTarget');
+              const img = document.getElementById('shareQrImg');
+              const label = document.getElementById('shareQrLabel');
+              if (!img) return;
+              const value = (target && target.value.trim()) ? target.value.trim() : currentShareLink;
+              if (value) currentShareLink = value;
+              const qrUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=190x190&data=' + encodeURIComponent(currentShareLink);
+              img.src = qrUrl;
+              if (target && !target.value.trim()) target.value = currentShareLink;
+              if (label) label.textContent = 'رابط الاشتراك الحالي: ' + currentShareLink.slice(0, 90) + (currentShareLink.length > 90 ? '…' : '');
+            }
+
+            function showConnTab(t, evt) {
+              ['m3u', 'xtream', 'stalker', 'qr'].forEach(id => {
+                const tab = document.getElementById('tab-' + id);
+                if (tab) tab.style.display = (id === t) ? 'block' : 'none';
+              });
+              document.querySelectorAll('.tab-btn').forEach(b => {
+                const isActive = b.getAttribute('data-tab') === t;
+                b.classList.toggle('active', isActive);
+              });
+              if (t === 'qr') updateShareQr(false);
+            }
+
+            function applySmartSubscription(explicit) {
+              const status = document.getElementById('smartStatus');
+              const setStatus = function(t) { if (status) status.textContent = t; };
+              const input = document.getElementById('smartInput');
+              const raw = input ? input.value : '';
+              if (!raw || !raw.trim()) {
+                if (explicit) setStatus('الصق أولاً رابطاً أو رسالة اشتراك.');
+                return false;
+              }
+              let parsed = null;
+              try {
+                if (window.SubParser && SubParser.parseSubscriptionText) parsed = SubParser.parseSubscriptionText(raw, true);
+              } catch (e) { parsed = null; }
+              if (!parsed) {
+                if (explicit) setStatus('لم يتم التعرف على اشتراك في هذا النص. تحقق من الرابط أو البيانات.');
+                return false;
+              }
+              const setVal = function(id, v) { const el = document.getElementById(id); if (el && v) el.value = v; };
+              if (parsed.type === 'xtream') {
+                setVal('xtServer', parsed.server);
+                setVal('xtUser', parsed.username);
+                setVal('xtPass', parsed.password);
+                showConnTab('xtream');
+                if (!parsed.server || !parsed.username || !parsed.password) {
+                  setStatus('بيانات Xtream غير مكتملة: تحقق من الخادم واسم المستخدم وكلمة المرور.');
+                  return false;
+                }
+                setStatus('تم اكتشاف اشتراك Xtream وملء الحقول. اضغط «تسجيل الدخول عبر Xtream Codes».');
+                return true;
+              }
+              if (parsed.type === 'stalker') {
+                setVal('stPortal', parsed.server);
+                setVal('stMac', parsed.mac);
+                showConnTab('stalker');
+                if (!parsed.server || !parsed.mac) {
+                  setStatus('تم اكتشاف بوابة Stalker: أضف عنوان MAC الموجود في رسالة المزوّد.');
+                  return false;
+                }
+                setStatus('تم اكتشاف بوابة Stalker وملء العنوان و MAC. اضغط «ربط وتشغيل بوابة Stalker».');
+                return true;
+              }
+              if (parsed.type === 'm3u' || parsed.type === 'm3u8') {
+                const link = parsed.playlistUrl || parsed.server || '';
+                setVal('m3uUrl', link);
+                showConnTab('m3u');
+                if (!link) { setStatus('رابط قائمة التشغيل غير صالح.'); return false; }
+                setStatus((parsed.type === 'm3u8' ? 'تم اكتشاف قائمة M3U8' : 'تم اكتشاف قائمة M3U') + ' وملء الحقل. اضغط زر التحميل للتشغيل.');
+                return true;
+              }
+              if (explicit) setStatus('لم يتم التعرف على اشتراك في هذا النص. تحقق من الرابط أو البيانات.');
+              return false;
+            }
+
+            function pasteSmartSubscription() {
+              const input = document.getElementById('smartInput');
+              const status = document.getElementById('smartStatus');
+              if (!input) return;
+              if (navigator.clipboard && navigator.clipboard.readText) {
+                navigator.clipboard.readText().then(function(text) {
+                  if (text && text.trim()) { input.value = text; applySmartSubscription(true); }
+                  else if (status) status.textContent = 'الحافظة فارغة.';
+                }).catch(function() {
+                  if (status) status.textContent = 'الصق النص يدوياً في الصندوق ثم اضغط «تحليل وملء الحقول».';
+                  input.focus();
+                });
+              } else {
+                if (status) status.textContent = 'الصق النص يدوياً في الصندوق ثم اضغط «تحليل وملء الحقول».';
+                input.focus();
+              }
+            }
+
+            (function() {
+              const input = document.getElementById('smartInput');
+              if (!input) return;
+              input.addEventListener('input', function() {
+                const v = input.value;
+                if (v.trim().length >= 12 && (v.indexOf('://') >= 0 || v.indexOf(String.fromCharCode(10)) >= 0 || v.split(':').length >= 6)) {
+                  applySmartSubscription(false);
+                }
+              });
+            })();
             function showConnTab(t) {
               ['m3u', 'xtream', 'stalker', 'qr'].forEach(id => {
                 document.getElementById('tab-' + id).style.display = (id === t) ? 'block' : 'none';
               });
               const btns = document.querySelectorAll('.tab-btn');
               btns.forEach(b => b.classList.remove('active'));
-              event.target.classList.add('active');
+              // active state handled by data-tab above
             }
 
             async function fetchText(url) {
@@ -1176,8 +1396,39 @@ jobs:
             }
 
             async function loadM3U(customUrl) {
-              const url = customUrl || document.getElementById('m3uUrl').value.trim();
+              let url = (customUrl || document.getElementById('m3uUrl').value || '').trim();
               const status = document.getElementById('loadStatus');
+              // Accept any pasted subscription text: route Xtream/Stalker payloads to their engine.
+              if (url && (url.indexOf(String.fromCharCode(10)) >= 0 || url.length > 300 || url.indexOf('xtream://') === 0)) {
+                try {
+                  const parsed = window.SubParser && SubParser.parseSubscriptionText ? SubParser.parseSubscriptionText(url, true) : null;
+                  if (parsed && parsed.type === 'xtream' && parsed.server && parsed.username && parsed.password) {
+                    document.getElementById('xtServer').value = parsed.server;
+                    document.getElementById('xtUser').value = parsed.username;
+                    document.getElementById('xtPass').value = parsed.password;
+                    return await loadXtream();
+                  }
+                  if (parsed && parsed.type === 'stalker' && parsed.server && parsed.mac) {
+                    document.getElementById('stPortal').value = parsed.server;
+                    document.getElementById('stMac').value = parsed.mac;
+                    return await loadStalker();
+                  }
+                  if (parsed && (parsed.type === 'm3u' || parsed.type === 'm3u8')) {
+                    url = parsed.playlistUrl || parsed.server || url;
+                    document.getElementById('m3uUrl').value = url;
+                  } else if (parsed && parsed.server) {
+                    url = parsed.server;
+                  } else {
+                    status.textContent = 'لم يتم التعرف على رابط أو اشتراك صالح في هذا النص.';
+                    return;
+                  }
+                } catch (e) {}
+              }
+              if (!url || (url.indexOf('http://') !== 0 && url.indexOf('https://') !== 0)) {
+                status.textContent = 'رابط قائمة التشغيل يجب أن يبدأ بـ http:// أو https://.';
+                return;
+              }
+              currentShareLink = url;
               status.textContent = 'جاري جلب وتحليل القنوات... يرجى الانتظار';
               try {
                 const text = await fetchText(url);
@@ -1218,21 +1469,124 @@ jobs:
               }
             }
 
-            function loadXtream() {
-              let srv = document.getElementById('xtServer').value.trim();
-              const usr = document.getElementById('xtUser').value.trim();
-              const pas = document.getElementById('xtPass').value.trim();
+            async function loadXtream(serverArg, userArg, passArg) {
+              let srv = (serverArg || document.getElementById('xtServer').value || '').trim();
+              const usr = (userArg || document.getElementById('xtUser').value || '').trim();
+              const pas = (passArg || document.getElementById('xtPass').value || '').trim();
               if (!srv || !usr || !pas) return alert('يرجى إدخال جميع بيانات Xtream');
-              if (srv.endsWith('/')) srv = srv.slice(0, -1);
-              const m3u = `${srv}/get.php?username=${encodeURIComponent(usr)}&password=${encodeURIComponent(pas)}&type=m3u_plus&output=ts`;
+              try {
+                const parsed = window.SubParser && SubParser.parseSubscriptionText ? SubParser.parseSubscriptionText(srv, true) : null;
+                if (parsed && parsed.type === 'xtream' && parsed.server) srv = parsed.server;
+              } catch (e) {}
+              srv = srv.replace(/\\/+$/, '');
+              document.getElementById('xtServer').value = srv;
+              document.getElementById('xtUser').value = usr;
+              document.getElementById('xtPass').value = pas;
+              const m3u = srv + '/get.php?username=' + encodeURIComponent(usr) + '&password=' + encodeURIComponent(pas) + '&type=m3u_plus&output=ts';
+              currentShareLink = m3u;
               showConnTab('m3u');
               document.getElementById('m3uUrl').value = m3u;
-              loadM3U(m3u);
+              return await loadM3U(m3u);
             }
 
-            function loadStalker() {
-              alert('تم تفعيل محرك بوابة Stalker لعنوان MAC المدخل!');
-              switchSection('live', document.querySelector('.nav-btn'));
+            function stalkerBase(raw) {
+              let value = (raw || '').trim().replace(/\\/+$/, '');
+              if (!value) return '';
+              if (value.indexOf('http://') !== 0 && value.indexOf('https://') !== 0) value = 'http://' + value;
+              value = value.split('?')[0].split('#')[0].replace(/\\/+$/, '');
+              const lower = value.toLowerCase();
+              if (lower.endsWith('/server/load.php')) value = value.slice(0, -'/server/load.php'.length);
+              else if (lower.endsWith('/portal.php')) value = value.slice(0, -'/portal.php'.length);
+              else if (lower.endsWith('/stalker_portal/c')) value = value.slice(0, -2);
+              else if (lower.endsWith('/c')) value = value.slice(0, -2);
+              return value.replace(/\\/+$/, '');
+            }
+
+            function normalizeMac(raw) {
+              const hex = String(raw || '').toUpperCase().replace(/[^0-9A-F]/g, '');
+              if (hex.length !== 12) return '';
+              return hex.slice(0, 2) + ':' + hex.slice(2, 4) + ':' + hex.slice(4, 6) + ':' + hex.slice(6, 8) + ':' + hex.slice(8, 10) + ':' + hex.slice(10, 12);
+            }
+
+            function stalkerRequest(base, mac, token, params) {
+              const url = base + '/server/load.php?' + params + '&JsHttpRequest=1-xml';
+              const headers = ['Cookie: mac=' + mac + '; stb_lang=en; timezone=UTC'];
+              if (token) headers.push('Authorization: Bearer ' + token);
+              let body = '';
+              if (window.AndroidBridge && window.AndroidBridge.httpGet) {
+                body = window.AndroidBridge.httpGet(url, headers.join(String.fromCharCode(10)));
+              } else {
+                // Fallback for browsers; custom headers/cookies may be blocked by CORS.
+                body = fetchText(url);
+              }
+              if (!body || body.indexOf('ERROR:') === 0) throw new Error(body || 'network');
+              const json = JSON.parse(body);
+              return json && json.js ? json.js : json;
+            }
+
+            async function loadStalker() {
+              const status = document.getElementById('loadStatus');
+              let portal = document.getElementById('stPortal').value.trim();
+              const mac = normalizeMac(document.getElementById('stMac').value);
+              try {
+                const parsed = window.SubParser && SubParser.parseSubscriptionText ? SubParser.parseSubscriptionText(portal, true) : null;
+                if (parsed && parsed.type === 'stalker' && parsed.server) portal = parsed.server;
+              } catch (e) {}
+              const base = stalkerBase(portal);
+              if (!base) { alert('أدخل رابط بوابة Stalker.'); return; }
+              if (!mac) { alert('عنوان MAC غير صالح. الصيغة الصحيحة: 00:1A:79:XX:XX:XX'); return; }
+              document.getElementById('stPortal').value = base;
+              document.getElementById('stMac').value = mac;
+              if (status) status.textContent = 'جاري الاتصال ببوابة Stalker...';
+              try {
+                const handshake = stalkerRequest(base, mac, '', 'type=stb&action=handshake&token=&JsHttpRequest=1-xml');
+                const token = handshake && handshake.token ? String(handshake.token) : '';
+                if (!token) throw new Error('handshake');
+                const data = stalkerRequest(base, mac, token, 'type=itv&action=get_all_channels&JsHttpRequest=1-xml');
+                const list = data && data.data ? data.data : (Array.isArray(data) ? data : []);
+                if (!list.length) throw new Error('empty');
+                stalkerState = { base: base, mac: mac, token: token };
+                const items = [];
+                for (let i = 0; i < list.length && i < 800; i++) {
+                  const ch = list[i] || {};
+                  const name = String(ch.name || ('قناة ' + (i + 1))).trim();
+                  let cmd = String(ch.cmd || '').replace(/^ffmpeg\\s+/, '').replace(/^ffrt\\s+/, '').trim();
+                  if (!cmd) cmd = '/ch/' + String(ch.id || '');
+                  const group = String(ch.tv_genre_name || 'Stalker');
+                  items.push({
+                    id: String(i),
+                    name: name,
+                    group: group,
+                    logo: ch.logo || '',
+                    type: 'live',
+                    url: 'stalker://' + encodeURIComponent(cmd),
+                    stalkerCmd: cmd
+                  });
+                }
+                allItems = items;
+                currentShareLink = base;
+                localStorage.setItem('iptv_gold_items', JSON.stringify(allItems.slice(0, 300)));
+                if (status) status.textContent = 'تم تحميل ' + items.length + ' قناة من بوابة Stalker.';
+                switchSection('live', document.querySelector('.nav-btn'));
+                renderCategories();
+                renderGrid();
+              } catch (e) {
+                if (status) status.textContent = 'فشل الاتصال ببوابة Stalker. تحقق من الرابط وعنوان MAC.';
+                alert('تعذر الاتصال ببوابة Stalker. تحقق من الرابط وعنوان MAC.');
+              }
+            }
+
+            async function resolveStalkerUrl(item) {
+              if (!item || !item.stalkerCmd) return item ? item.url : '';
+              if (item.url && item.url.indexOf('http') === 0) return item.url;
+              if (!stalkerState) return '';
+              const cmd = item.stalkerCmd;
+              if (cmd.indexOf('http://') === 0 || cmd.indexOf('https://') === 0) { item.url = cmd; return cmd; }
+              const data = stalkerRequest(stalkerState.base, stalkerState.mac, stalkerState.token, 'type=itv&action=create_link&cmd=' + encodeURIComponent(cmd) + '&JsHttpRequest=1-xml');
+              let link = String(data && data.cmd ? data.cmd : '').replace(/^ffmpeg\\s+/, '').replace(/^ffrt\\s+/, '').trim();
+              if (link.indexOf('http://') !== 0 && link.indexOf('https://') !== 0) return '';
+              item.url = link;
+              return link;
             }
 
             function resetDemo() {
